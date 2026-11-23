@@ -880,6 +880,7 @@ class Fit:
         self._redchi = None
         self._redchi_cutoff = 0.1
         self._rel_height_cutoff = None
+        self._return_value = np.nan if config.return_nan else 0
         self._success = None
         self._try_no_bounds = True
 
@@ -1158,6 +1159,7 @@ class Fit:
                 y_flat_masked,
                 list(self._map_shape) + [y_flat_masked.shape[-1]])
             residual = y_masked - self.best_fit
+        residual[~self._success] = 0
         return residual
 
     @property
@@ -1710,6 +1712,11 @@ class Fit:
                     par.set(value=value, min=_min, max=_max)
                 par.init_value = par.value
 
+        # Reset all non-successfull fit result
+        self._redchi[~self._success] = self._return_value
+        self._best_fit[~self._success] = 0
+        self._best_errors[..., ~self._success] = self._return_value
+        self._best_values[..., ~self._success] = self._return_value
         if num_proc > 1:
             # Free the shared memory
             self.freemem()

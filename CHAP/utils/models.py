@@ -1141,6 +1141,10 @@ class FitConfig(CHAPBaseModel):
         `rel_height_cutoff` times the maximum height of all peaks 
         gets removed from the fit model).
     :vartype rel_height_cutoff: float, optional
+    :ivar return_nan to return numpy.nan for all `redchi` values as
+        well as all parameter values and errors for unsuccessfull fits,
+        defaults to `True` (return `0` instead if `return_nan` is `False`).
+    :vartype return_nan: bool, optional.
     """
 
     abs_height_cutoff: Optional[conint(gt=0)] = None
@@ -1156,6 +1160,7 @@ class FitConfig(CHAPBaseModel):
     print_report:  StrictBool = False
     rel_height_cutoff: Optional[
         confloat(gt=0, lt=1, allow_inf_nan=False)] = None
+    return_nan: Optional[bool] = True
 
     @field_validator('method')
     @classmethod
