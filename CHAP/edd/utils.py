@@ -1382,8 +1382,10 @@ def get_spectra_fits(
         else:
             fit_strain = {
                 str(next(iter(component_hkl_indices))):
-                    {'value': 1 - fit.best_values['scale_factor'],
-                     'error': fit.best_errors['scale_factor']}
+                    {'value': 1 - np.where(
+                        fit.success, fit.best_values['scale_factor'], np.nan),
+                     'error': np.where(
+                        fit.success, fit.best_errors['scale_factor'], np.nan)}
             }
     return {
         'best_errors': fit.best_errors,

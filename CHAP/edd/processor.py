@@ -3499,13 +3499,13 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                             for i in range(component_strain.shape[1])]),
 #                        'values': component_strain,
                     }
-                return strains, component_strains
+                return masked_strains, component_strains
             component_strains[material_names] = {
                 'mean': np.mean(strains, axis=0),
                 'stdev': np.std(strains, axis=0),
 #                'values': component_strain,
             }
-            return strains, component_strains
+            return masked_strains, component_strains
 
         def _get_use_peaks(energies, mean_data, peak_locations):
             # Third party modules
@@ -3800,7 +3800,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                             component_peak_indices[index] = (name, i)
                     assert None not in component_peak_indices
 
-            # Get the strains
+            # Get the strains from the unconstrained results
             centers = np.asarray([
                 fit_results['best_values'][f'peak{i+1}_center']
                 for i in range(num_peak_used)])
