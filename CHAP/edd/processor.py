@@ -2977,10 +2977,10 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                 nxcollection[hkl_name] = NXparameters()
                 nxparameter = nxcollection[hkl_name]
                 # Create initial centers field
-                nxparameter.center_initial_guess = NXdata()
-                self._linkdims(
-                    nxparameter.center_initial_guess, det_nxdata,
-                    skip_field_dims=['energy'])
+# FIX            nxparameter.center_initial_guess = NXdata()
+#                self._linkdims(
+#                    nxparameter.center_initial_guess, det_nxdata,
+#                    skip_field_dims=['energy'])
                 # Report HKL peak amplitudes
                 nxparameter.amplitudes = NXdata()
                 self._linkdims(
