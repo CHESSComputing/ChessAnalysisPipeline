@@ -107,7 +107,7 @@ class _BaseEddProcessor(Processor):
         """Get the mask and HKLs used in the current processor."""
         # Local modules
         from CHAP.edd.utils import (
-            get_unique_hkls_ds,
+            get_unique_hkls_ds_amps,
             select_mask_and_hkls,
         )
 
@@ -127,7 +127,7 @@ class _BaseEddProcessor(Processor):
 
             # Get the unique HKLs and lattice spacings used in the
             # curent proessor
-            hkls, ds, _ = get_unique_hkls_ds(
+            hkls, ds, _, _ = get_unique_hkls_ds_amps(
                 self.config.materials, tth_max=detector.tth_max,
                 tth_tol=detector.tth_tol)
 
@@ -1959,7 +1959,7 @@ class MCATthCalibrationProcessor(_BaseEddProcessor):
         # Local modules
         from CHAP.edd.utils import (
             get_peak_locations,
-            get_unique_hkls_ds,
+            get_unique_hkls_ds_amps,
         )
 
         quadratic_energy_calibration = \
@@ -1976,7 +1976,7 @@ class MCATthCalibrationProcessor(_BaseEddProcessor):
             bins = low + np.arange(energies.size, dtype=np.int16)
 
             # Get the Bragg peak HKLs, lattice spacings and energies
-            hkls, ds, material_names = get_unique_hkls_ds(
+            hkls, ds, _, material_names = get_unique_hkls_ds_amps(
                 self.config.materials, tth_max=detector.tth_max,
                 tth_tol=detector.tth_tol)
             hkls  = np.asarray([hkls[i] for i in detector.hkl_indices])
@@ -2402,7 +2402,7 @@ class MCATthCalibrationProcessor(_BaseEddProcessor):
         """
         # Local modules
         from CHAP.edd.utils import (
-            get_unique_hkls_ds,
+            get_unique_hkls_ds_amps,
             select_tth_initial_guess,
         )
 
@@ -2412,7 +2412,7 @@ class MCATthCalibrationProcessor(_BaseEddProcessor):
 
             # Get the unique HKLs and lattice spacings for the tth
             # calibration
-            hkls, ds, _ = get_unique_hkls_ds(
+            hkls, ds, _, _ = get_unique_hkls_ds_amps(
                 self.config.materials, tth_max=detector.tth_max,
                 tth_tol=detector.tth_tol)
 
@@ -3059,11 +3059,11 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
         # Local modules
         from CHAP.edd.utils import (
             get_peak_locations,
-            get_unique_hkls_ds,
+            get_unique_hkls_ds_amps,
         )
 
         for detector in self.detector_config.detectors:
-            hkls, ds, material_names = get_unique_hkls_ds(
+            hkls, ds, _, material_names = get_unique_hkls_ds_amps(
                 self.config.materials, tth_max=detector.tth_max,
                 tth_tol=detector.tth_tol)
             hkls_fit = np.asarray([hkls[i] for i in detector.hkl_indices])
@@ -3223,7 +3223,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
         from json import dumps
 
         # Local modules
-        from CHAP.edd.utils import get_unique_hkls_ds
+        from CHAP.edd.utils import get_unique_hkls_ds_amps
         from CHAP.utils.general import nxcopy
 
         if not self.interactive and not self.config.materials:
@@ -3300,7 +3300,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
 
             # Get the unique HKLs and lattice spacings for the strain
             # analysis materials
-            hkls, _, material_names = get_unique_hkls_ds(
+            hkls, _, _, material_names = get_unique_hkls_ds_amps(
                 self.config.materials, tth_max=detector.tth_max,
                 tth_tol=detector.tth_tol)
 
@@ -3476,7 +3476,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
         from CHAP.edd.utils import (
             get_peak_locations,
             get_spectra_fits,
-            get_unique_hkls_ds,
+            get_unique_hkls_ds_amps,
             select_mask_and_hkls,
         )
 
@@ -3702,7 +3702,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
 
             # Get the unique HKLs and lattice spacings for the strain
             # analysis materials
-            hkls, ds, material_names = get_unique_hkls_ds(
+            hkls, ds, _, material_names = get_unique_hkls_ds_amps(
                 self.config.materials, tth_max=detector.tth_max,
                 tth_tol=detector.tth_tol)
 
