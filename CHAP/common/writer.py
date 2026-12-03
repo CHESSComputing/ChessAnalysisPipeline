@@ -40,6 +40,99 @@ def validate_model(model):
     return model
 
 
+def write_h5(data, filename, force_overwrite=False, make_dirs=False):
+    """Convert a NeXus style
+    `NXobject <https://manual.nexusformat.org/classes/base_classes/NXobject.html#index-0>`__
+    object to pure h5 and write to file.
+
+    :param data: The data to write to file.
+    :type data: nexusformat.nexus.NXobject
+    :param filename: File name.
+    :type filename: str
+    :param force_overwrite: Flag to allow data to be overwritten if it
+        already exists, defaults to `False`.
+    :type force_overwrite: bool, optional
+    :param make_dirs: Flag to allow directory paths to be created if
+        not yet existing, defaults to `False`.
+    :type make_dirs: bool, optional
+    """
+    # Third party modules
+    from h5py import File
+    from nexusformat.nexus import (
+        NXentry,
+        NXdata,
+        NXdetector,
+        NXfield,
+        NXgroup,
+        NXinstrument,
+        NXlink,
+        NXobject,
+        NXroot,
+        NXsubentry,
+    )
+
+    def write_nxobject_to_h5(nxobject, h5_group, deferred_links=None):
+        """Recursively converts a NXobject into pure h5py objects and
+        writes them to file.
+
+        :param nxobject: Nexus style NXobject object.
+        :type nxobject: nexusformat.nexus.NXobject
+        :param h5_group: HDF5 file group.
+        :type h5_group: h5py.Group
+        """
+        def unwrap_attr_value(attr_value):
+            # Unwrap NXattr to its underlying Python/NumPy value
+            value = attr_value.nxvalue if hasattr(attr_value, 'nxvalue') \
+                    else attr_value
+            if (isinstance(value, (list, tuple, np.ndarray))
+                    and len(value) and isinstance(val[0], str)):
+                value = np.array(
+                    value, dtype=h5py.string_dtype(encoding="utf-8"))
+            return value
+
+        if deferred_links is None:
+            deferred_links = []
+        if isinstance(nxobject, NXroot):
+            for attr_key, attr_value in nxobject.attrs.items():
+                h5_group.attrs[attr_key] = unwrap_attr_value(attr_value)
+            for child in nxobject.values():
+                write_nxobject_to_h5(child, h5_group, deferred_links)
+        elif isinstance(nxobject, NXgroup):
+            group = h5_group.create_group(nxobject.nxname)
+            for attr_key, attr_value in nxobject.attrs.items():
+                group.attrs[attr_key] = unwrap_attr_value(attr_value)
+            for child in nxobject.values():
+                write_nxobject_to_h5(child, group, deferred_links)
+        elif isinstance(nxobject, NXlink):
+            deferred_links.append(
+                (h5_group, nxobject.nxname, nxobject.nxtarget))
+        elif isinstance(nxobject, NXfield):
+            value = nxobject.nxvalue
+            if (isinstance(value, (str, bytes))
+                    or hasattr(value, 'dtype') and value.dtype.kind == 'U'):
+                dataset = h5_group.create_dataset(
+                    nxobject.nxname, data=value,
+                    dtype=h5py.string_dtype(encoding='utf-8'))
+            else:
+                dataset = h5_group.create_dataset(
+                    nxobject.nxname, data=value, dtype=nxobject.dtype)
+            for attr_key, attr_value in nxobject.attrs.items():
+                dataset.attrs[attr_key] = unwrap_attr_value(attr_value)
+        if h5_group.name == '/':
+            root_file = h5_group.file
+            for parent_group, link_name, target_path in deferred_links:
+                parent_group[link_name] = root_file[target_path]
+
+    if not isinstance(data, NXobject):
+        raise TypeError('Cannot convert and write object of type'
+                        f'{type(data).__name__} as a h5 file.')
+
+    mode = 'w' if force_overwrite else 'w-'
+    os.makedirs(os.path.dirname(filename), exist_ok=make_dirs)
+    with File(filename, mode) as file:
+        write_nxobject_to_h5(data, file)
+
+
 def write_matplotlibfigure(data, filename, savefig_kw, force_overwrite=False):
     """Write a `Matplotlib <https://matplotlib.org>`__ figure to file.
 
@@ -69,6 +162,7 @@ def write_matplotlibfigure(data, filename, savefig_kw, force_overwrite=False):
     else:
         data.savefig(filename, **savefig_kw)
 
+
 def write_nexus(data, filename, force_overwrite=False):
     """Write a NeXus style
     `NXobject <https://manual.nexusformat.org/classes/base_classes/NXobject.html#index-0>`__
@@ -91,6 +185,7 @@ def write_nexus(data, filename, force_overwrite=False):
 
     mode = 'w' if force_overwrite else 'w-'
     data.save(filename, mode=mode)
+
 
 def write_tif(data, filename, force_overwrite=False):
     """Write a tif image to file.
@@ -115,6 +210,7 @@ def write_tif(data, filename, force_overwrite=False):
         raise FileExistsError(f'{filename} already exists')
 
     imwrite(filename, data)
+
 
 def write_txt(data, filename, force_overwrite=False, append=False):
     """Write plain text to file.
@@ -153,6 +249,7 @@ def write_txt(data, filename, force_overwrite=False, append=False):
             else:
                 f.write('\n'.join(data))
 
+
 def write_yaml(data, filename, force_overwrite=False):
     """Write data to a YAML file.
 
@@ -176,7 +273,9 @@ def write_yaml(data, filename, force_overwrite=False):
     with open(filename, 'w', encoding='utf-8') as f:
         yaml.dump(data, f, sort_keys=False)
 
-def write_filetree(data, outputdir='.', force_overwrite=False):
+
+def write_filetree(
+        data, outputdir='.', force_overwrite=False, make_dirs=False):
     """Write data to a file tree.
 
     :param data: The data to write to files
@@ -186,10 +285,10 @@ def write_filetree(data, outputdir='.', force_overwrite=False):
     :param force_overwrite: Flag to allow data to be overwritten if it
         already exists, defaults to `False`.
     :type force_overwrite: bool, optional
+    :param make_dirs: Flag to allow directory paths to be created if
+        not yet existing, defaults to `False`.
+    :type make_dirs: bool, optional
     """
-    # System modules
-    from os import makedirs
-
     # Third party modules
     from nexusformat.nexus import (
         NXentry,
@@ -205,8 +304,7 @@ def write_filetree(data, outputdir='.', force_overwrite=False):
 
     # FIX: Right now this can bomb if MultiplePipelineItem
     # is called simultaneously from multiple nodes in MPI
-    if not os.path.isdir(outputdir):
-        makedirs(outputdir)
+    os.makedirs(outputdir, exist_ok=make_dirs)
 
     for k, v in data.items():
         if isinstance(v, NXsubentry) and 'schema' in v.attrs:
@@ -223,7 +321,7 @@ def write_filetree(data, outputdir='.', force_overwrite=False):
                 write_yaml(loads(v.data.nxdata), filename, force_overwrite)
             elif schema in ('tif',  'tiff'):
                 write_tif(v.data, filename, force_overwrite)
-            elif schema == 'h5':
+            elif schema in ('nxs', 'h5',  'hdf5'):
                 if any(isinstance(vv, NXsubentry) for vv in v.values()):
                     nxbase = NXroot()
                 else:
@@ -239,11 +337,16 @@ def write_filetree(data, outputdir='.', force_overwrite=False):
                             nxentry[kkk] = vvv
                     else:
                         nxbase[kk] = vv
-                write_nexus(nxbase, filename, force_overwrite)
+                if schema == 'nxs':
+                    write_nexus(nxbase, filename, force_overwrite)
+                else:
+                    write_h5(
+                        nxbase, filename, force_overwrite, make_dirs=make_dirs)
             else:
                 raise TypeError(f'Files of type {schema} not yet implemented')
         elif isinstance(v, NXgroup):
-            write_filetree(v, os.path.join(outputdir, k), force_overwrite)
+            write_filetree(
+                v, os.path.join(outputdir, k), force_overwrite, make_dirs)
 
 
 class ExtractArchiveWriter(Writer):
@@ -275,12 +378,16 @@ class FileTreeWriter(PipelineItem):
         the filename(s) of the data are unknown during pipeline
         validation.
     :vartype force_overwrite: bool, optional
+    :ivar make_dirs: Flag to allow directory paths to be created if
+        not yet existing, defaults to `False`.
+    :vartype make_dirs: bool, optional
     :ivar remove: Flag to remove the dictionary from `data`,
         defaults to `True`.
     :vartype remove: bool, optional
     """
 
     force_overwrite: Optional[bool] = False
+    make_dirs: Optional[bool] = False
     remove: Optional[bool] = True
 
     def write(self, data):
@@ -294,7 +401,8 @@ class FileTreeWriter(PipelineItem):
         """
         nxentry = self.get_default_nxentry(
                 self.get_data(data, remove=self.remove))
-        write_filetree(nxentry, self.outputdir, self.force_overwrite)
+        write_filetree(
+            nxentry, self.outputdir, self.force_overwrite, self.make_dirs)
 
 
 class H5Writer(Writer):
