@@ -33,6 +33,7 @@ from CHAP.edd.models import (
     MCAEnergyCalibrationConfig,
     MCATthCalibrationConfig,
     StrainAnalysisConfig,
+    EddSimConfig,
 )
 from CHAP.pipeline import PipelineData
 from CHAP.processor import Processor
@@ -216,7 +217,7 @@ class _BaseEddProcessor(Processor):
             if detector.energy_calibration_coeffs is None:
                 if max_energy_kev is None:
                     raise ValueError(
-                            'Missing max_energy_kev parameter')
+                            'Missing parameter "max_energy_kev"')
                 detector.energy_calibration_coeffs = [
                     0.0, max_energy_kev/(num_bins-1.0), 0.0]
             self._energies.append(detector.energies)
@@ -3873,6 +3874,210 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                     intensity_norms, best_fits_masked, detector.get_id())
 
         return results
+
+
+class EddSimProcessor(Processor):
+    """Processor to create simulated EDD detector data.
+
+    :ivar config: Initialization parameters for an instance of
+        :class:`~CHAP.edd.models.EddSimConfig`.
+    :vartype config: dict, optional
+    :ivar detector_config: Initialization parameters for an instance of
+        :class:`~CHAP.edd.models.MCADetectorConfig`. Defaults to the
+        detector configuration of the raw detector data.
+    :vartype detector_config: dict, optional
+    """
+
+    pipeline_fields: dict = Field(
+        default = {
+#            'config': 'edd.models.EddSimConfig',
+            'detector_config': {
+                'schema': 'common.models.map.MCADetectorConfig',
+                'merge_key_paths': {'key_path': 'detectors/id', 'type': int}},
+        },
+        init_var=True)
+    config: EddSimConfig
+    detector_config: MCADetectorConfig
+
+    @model_validator(mode='before')
+    @classmethod
+    def validate_eddsimprocessor_before(cls, data):
+        """Validate the `EddSimProcessor` class attributes.
+
+        :param data:
+            `Pydantic <https://github.com/pydantic/pydantic>`__
+            validator data object.
+        :type data: dict
+        :return: Currently validated class attributes.
+        :rtype: dict
+        """
+        if isinstance(data, dict):
+            detector_config = data.pop('detector_config', {})
+            #detector_config['processor_type'] = 'simulation'
+            detector_config['processor_type'] = 'calibration'
+            data['detector_config'] = detector_config
+        return data
+
+    def process(self, data):
+        """Return the simulated detector data as a file tree in
+        `NeXus <https://www.nexusformat.org>`__ format, suitable to
+        write with :class:`~CHAP.common.writer.FileTreeWriter`.
+
+        :param data: Input data.
+        :type data: list[PipelineData]
+        :return: Simulated detector data.
+        :rtype: PipelineData
+        """
+        # System modules
+        from datetime import datetime
+
+        # Third party modules
+        from asteval import Interpreter
+        from nexusformat.nexus import (
+            NXdata,
+            NXdetector,
+            NXentry,
+            NXfield,
+            NXlink,
+            NXinstrument,
+            NXroot,
+            NXsubentry,
+        )
+
+        import random
+
+        # Local modules
+        from CHAP.edd.utils import (
+            get_peak_locations,
+            get_unique_hkls_ds_amps,
+        )
+        from CHAP.utils.fit import fwhm_factor
+        from CHAP.utils.models import PEAK_LIKE_MODELS
+
+        def ran_uni():
+            return random.random()-0.5
+
+        # Initialize the random number generators
+        random.seed(self.config.seed)
+        np.random.seed(self.config.seed)
+
+        # Create the SPEC file header
+        spec_filename = os.path.join(
+            self.outputdir, f'{self.config.sample_name}/spec.log')
+        spec_file = [f'#F {spec_filename}']
+        spec_file.append('#E 0')
+        spec_file.append(
+            f'#D {datetime.now().strftime("%a %b %d %I:%M:%S %Y")}')
+        spec_file.append(f'#C spec  User = chess_{self.config.station}\n')
+        spec_file.append('#O0 labx')
+        spec_file.append('')
+
+        # Create the Bragg peak locations and amplitudes
+        _, ds, amps, _ = get_unique_hkls_ds_amps(
+            self.config.materials)
+        peak_locations = get_peak_locations(ds, self.config.tth)
+
+        # Create and add the detector data and SPEC file scan info
+        ast = Interpreter()
+        ast(f'fwhm = {self.config.fwhm}')
+        peak_sigma = ast(fwhm_factor[self.config.peak_models])
+        ast(f'fwhm = {self.config.fwhm_xrf}')
+        peak_sigma_xrf = ast(fwhm_factor[self.config.peak_models])
+        parameters = [{'name': 'amplitude', 'value': 1}]
+        if self.config.peak_models == 'pvoigt':
+            parameters['fraction'] = self.config.pvoigt_fraction
+        peak_model = PEAK_LIKE_MODELS[self.config.peak_models](
+            model_type=self.config.peak_models,
+            parameters=parameters)
+        a, b, c = tuple(self.config.energy_calibration_coeffs)
+        a_range, b_range, c_range = tuple(
+            self.config.energy_calibration_coeffs_range)
+        channel_bins = np.array(range(self.config.num_bins))
+        nxentry = NXentry()
+        for scan_number in range(1, 1+self.config.num_scans):
+            # Create the detector data
+            spectra = []
+            for _ in self.detector_config.detectors:
+                energies = (
+                    ((a + a_range*ran_uni())*channel_bins +
+                     b + b_range*ran_uni())*channel_bins +
+                    c + c_range*ran_uni())
+                intensities = (
+                    ((energies/self.config.e_crit)**(-2/3)) * np.exp(
+                        -energies/self.config.e_crit -
+                        (self.config.e_low/energies)**3))
+                intensities[np.isnan(intensities)] = 0
+                # Add Fluorescence peaks for a calibration sample
+                spectrum_xrf = np.zeros(
+                    (self.config.num_bins), dtype=np.float64)
+                if self.config.sample_type == 'calibration':
+                    for e_xrf, amp in zip(self.config.peak_energies_xrf,
+                            self.config.peak_amplitudes_xrf):
+                        if e_xrf > self.config.max_energy_kev:
+                            continue
+                        spectrum_xrf += peak_model.eval(
+                            energies, amplitude=amp, sigma=peak_sigma_xrf,
+                            center=e_xrf)
+                    spectrum_xrf *= 0.5/spectrum_xrf.max()
+                # Add Bragg peaks
+                strain = 1 + self.config.strain*ran_uni()
+                spectrum = np.zeros((self.config.num_bins), dtype=np.float64)
+                for e_bragg, amp in zip(peak_locations, amps):
+                    center = strain*(
+                        e_bragg + self.config.peak_position_range*ran_uni())
+                    if center < 0 or center > self.config.max_energy_kev:
+                        continue
+                    sigma = np.sqrt(peak_sigma**2 +
+                                    self.config.fano*self.config.eps*center)
+                    spectrum += peak_model.eval(
+                        energies, amplitude=amp, sigma=sigma, center=center)
+                spectrum *= np.sqrt(intensities)
+                spectrum *= 1/spectrum.max()
+                spectra.append(
+                    self.config.intensity_norm*(
+                        spectrum + spectrum_xrf +
+                        5*self.config.spectrum_noise +
+                        np.random.normal(
+                            size=self.config.num_bins,
+                            scale=self.config.spectrum_noise)))
+            spectra = np.expand_dims(spectra, axis=0)
+            np.fmax(spectra, 0, out=spectra)
+
+            # Add the detector data to output
+            nxentry_spectra = NXentry(
+                data=NXdata(NXfield(
+                    spectra.astype(np.uint32), name='data', dtype=np.uint32)),
+                instrument=NXinstrument(
+                    detector=NXdetector(
+                        data=NXlink(target='/entry/data/data'))),
+            )
+            field_name = f'{self.config.sample_name}_{scan_number:03d}'
+            nxentry[field_name] = nxentry_spectra
+            nxentry[field_name].attrs['schema'] = 'hdf5'
+            scandir = os.path.join(
+                self.outputdir, f'{self.config.sample_name}/{scan_number}/edd')
+            filename = \
+                f'{self.config.sample_name}_{scan_number:03d}_xps23_000.hdf5'
+            nxentry[field_name].attrs['filename'] = os.path.join(
+                scandir, filename)
+
+            # Add SPEC file scan info
+            spec_file.append(f'#S {scan_number}  tseries 1 1.0 0')
+            spec_file.append(
+                f'#D {datetime.now().strftime("%a %b %d %I:%M:%S %Y")}')
+            spec_file.append('#P0 0.0')
+            spec_file.append('#N 1')
+            spec_file.append('#L labx')
+            spec_file.append('0.0')
+            spec_file.append('')
+
+        # Add spec file to output
+        nxentry.spec = NXsubentry()
+        nxentry.spec.data = spec_file
+        nxentry.spec.attrs['schema'] = 'txt'
+        nxentry.spec.attrs['filename'] = spec_filename
+
+        return NXroot(entry=nxentry)
 
 
 if __name__ == '__main__':
