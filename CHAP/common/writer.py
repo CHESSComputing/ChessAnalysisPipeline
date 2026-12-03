@@ -57,7 +57,10 @@ def write_h5(data, filename, force_overwrite=False, make_dirs=False):
     :type make_dirs: bool, optional
     """
     # Third party modules
-    from h5py import File
+    from h5py import (
+        File,
+        string_dtype,
+    )
     from nexusformat.nexus import (
         NXentry,
         NXdata,
@@ -87,7 +90,7 @@ def write_h5(data, filename, force_overwrite=False, make_dirs=False):
             if (isinstance(value, (list, tuple, np.ndarray))
                     and len(value) and isinstance(val[0], str)):
                 value = np.array(
-                    value, dtype=h5py.string_dtype(encoding="utf-8"))
+                    value, dtype=string_dtype(encoding="utf-8"))
             return value
 
         if deferred_links is None:
@@ -112,7 +115,7 @@ def write_h5(data, filename, force_overwrite=False, make_dirs=False):
                     or hasattr(value, 'dtype') and value.dtype.kind == 'U'):
                 dataset = h5_group.create_dataset(
                     nxobject.nxname, data=value,
-                    dtype=h5py.string_dtype(encoding='utf-8'))
+                    dtype=string_dtype(encoding='utf-8'))
             else:
                 dataset = h5_group.create_dataset(
                     nxobject.nxname, data=value, dtype=nxobject.dtype)

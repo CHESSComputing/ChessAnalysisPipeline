@@ -61,6 +61,7 @@ class TestTomo:
         FileTreeWriter.run(
             data=[PipelineData(data=tomospec)],
             force_overwrite=True,
+            make_dirs=True,
             outputdir='raw/hollow_cube',
             **run_config)
 
