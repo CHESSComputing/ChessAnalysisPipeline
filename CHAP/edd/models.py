@@ -705,8 +705,10 @@ class MCACalibrationConfig(CHAPBaseModel):
         defaults to [`Ceria`].
     :vartype materials: list[MaterialConfig], optional
     :ivar peak_energies: Theoretical locations of the fluorescence
-        peaks in keV to use for calibrating the MCA channel energies.
-    :vartype peak_energies: list[float], optional for energy calibration
+        peaks in keV to use for calibrating the MCA channel energies,
+        (ignored for 2&theta calibration) defaults to
+        `[34.276, 34.717, 39.255, 40.231]` for `CeO2`.
+    :vartype peak_energies: list[float], optional.
     :ivar scan_step_indices: Optional scan step indices to use for the
         calibration. If not specified, the calibration will be
         performed on the average of all MCA spectra for the scan.
@@ -721,7 +723,7 @@ class MCACalibrationConfig(CHAPBaseModel):
         material_name='CeO2', lattice_parameters=5.41153, sgnum=225)]
     peak_energies: Optional[conlist(
         min_length=2, item_type=confloat(gt=0, allow_inf_nan=False))] = [
-            34.279, 34.720, 39.258, 40.233]
+            34.276, 34.717, 39.255, 40.231]
     scan_step_indices: Optional[
         conlist(min_length=1, item_type=conint(ge=0))] = None
 
@@ -762,7 +764,7 @@ class MCAEnergyCalibrationConfig(MCACalibrationConfig):
     """
 
     max_energy_kev: Optional[confloat(gt=0, allow_inf_nan=False)] = 200.0
-    max_peak_index: Optional[conint(ge=0)] = None
+    max_peak_index: Optional[conint(ge=0)] = 1
 
     @model_validator(mode='before')
     @classmethod
@@ -793,8 +795,7 @@ class MCAEnergyCalibrationConfig(MCACalibrationConfig):
         """
         if self.peak_energies is None:
             raise ValueError('peak_energies is required')
-        if (self.max_peak_index is not None
-                and not 0 <= self.max_peak_index < len(self.peak_energies)):
+        if not 0 <= self.max_peak_index < len(self.peak_energies):
             raise ValueError('max_peak_index out of bounds')
         return self
 
@@ -980,7 +981,10 @@ class EddSimConfig(CHAPBaseModel):
         `28-36` keV; superconducting / high-field wiggler
         ('B'='2.1-3.0' T): `50-72` keV
     :vartype e_crit: float, optional
-    :ivar e_low: Beryllium window low energy cutoff in keV (`3-8` keV),
+    :ivar e_low: Low energy cutoff in keV for the detector spectra,
+        defaults to `25`.
+    :vartype e_low: float, optional
+    :ivar e_be_low: Beryllium window low energy cutoff in keV (`3-8` keV),
         defaults to `5`.
     :vartype e_low: float, optional
     :ivar energy_calibration_coeffs: Detector channel index to energy
@@ -1022,11 +1026,11 @@ class EddSimConfig(CHAPBaseModel):
     :vartype num_scans: int, optional
     :ivar peak_amplitudes_xrf: Relative theoretical intensities of the
         fluorescence peaks to use for creating calibration spectra,
-        defaults to `[55, 100, 29, 7]` for `Ceria`.
+        defaults to `[55, 100, 29, 7]` for `CeO2`.
     :vartype peak_amplitudes_xrf: list[float], optional
     :ivar peak_energies_xrf: Theoretical locations of the fluorescence
         peaks in keV to use for creating calibration spectra, defaults
-        to `[34.279, 34.720, 39.258, 40.233]` for `Ceria`.
+        to `[34.276, 34.717, 39.255, 40.231]` for `CeO2`.
     :vartype peak_energies_xrf: list[float], optional
     :ivar peak_models: Type of peaks, defaults to `'gaussian'`.
     :vartype peak_models: Literal['gaussian', 'lorentzian', 'pvoigt'],
@@ -1054,8 +1058,12 @@ class EddSimConfig(CHAPBaseModel):
     :ivar station: Name of the station at which the data was collected,
         defaults to `'id1a3'`.
     :vartype station: Literal['id1a3', 'id3a'], optional
-    :ivar strain: Uniform material strain, defaults to `0`.
+    :ivar strain: Nominal uniform material strain, defaults to `0`.
     :vartype strain: float, optional
+    :ivar strain_range: Uniform material strain range. The uniform
+        material strain is sampled randomly from the range about its
+        nominal value, defaults to `0`.
+    :vartype strain_range: float, optional
     :ivar tth: 2&theta value.
     :vartype tth: float
     :ivar tth_max: Detector rotation about lab frame x axis.
@@ -1066,7 +1074,8 @@ class EddSimConfig(CHAPBaseModel):
     """
 
     e_crit: Optional[confloat(gt=0, allow_inf_nan=False)] = 30.0
-    e_low: Optional[confloat(gt=0, allow_inf_nan=False)] = 5.0
+    e_low: Optional[confloat(ge=0, allow_inf_nan=False)] = 25.0
+    e_be_low: Optional[confloat(gt=0, allow_inf_nan=False)] = 5.0
     energy_calibration_coeffs: Optional[conlist(
         min_length=3, max_length=3,
         item_type=confloat(allow_inf_nan=False))] = [0.0, 0.05, 0.0]
@@ -1088,18 +1097,19 @@ class EddSimConfig(CHAPBaseModel):
             55, 100, 29, 7]
     peak_energies_xrf: Optional[conlist(
         min_length=2, item_type=confloat(gt=0, allow_inf_nan=False))] = [
-            34.279, 34.720, 39.258, 40.233]
+            34.276, 34.717, 39.255, 40.231]
     peak_models: Optional[
         Literal['gaussian', 'lorentzian', 'pvoigt']] = 'gaussian'
     peak_position_range: Optional[confloat(ge=0, allow_inf_nan=False)] = 0.0
     pvoigt_fraction: Optional[confloat(ge=0, le=1, allow_inf_nan=False)] = 0.5
     sample_name: Optional[
-        constr(strip_whitespace=True, min_length=1)] = 'calibration_sim'
+        constr(strip_whitespace=True, min_length=1)] = 'ceria'
     sample_type: Literal['calibration', 'strainanalysis'] = 'calibration'
     seed: Optional[conint(ge=0)] = 0
     spectrum_noise: Optional[confloat(ge=0, allow_inf_nan=False)] = 0.005
     station: Optional[Literal['id1a3', 'id3a']] = 'id1a3'
     strain: Optional[confloat(allow_inf_nan=False)] = 0.0
+    strain_range: Optional[confloat(allow_inf_nan=False)] = 0.0
     tth: Optional[confloat(gt=0, allow_inf_nan=False)] = None
     tth_max: Optional[confloat(gt=0, allow_inf_nan=False)] = None
     tth_tol: Optional[confloat(gt=0, allow_inf_nan=False)] = None

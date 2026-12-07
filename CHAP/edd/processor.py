@@ -1207,6 +1207,9 @@ class MCAEnergyCalibrationProcessor(_BaseEddProcessor):
         :class:`~CHAP.edd.models.MCADetectorConfig`. Defaults to the
         detector configuration of the raw detector data.
     :vartype detector_config: dict, optional
+    :ivar remove: Flag to remove the :class:`~CHAP.common.SpecReader`
+         input entry in `data', defaults to `True`.
+    :vartype remove: bool, optional
     """
 
     pipeline_fields: dict = Field(
@@ -1221,8 +1224,9 @@ class MCAEnergyCalibrationProcessor(_BaseEddProcessor):
                     'type': int}},
         },
         init_var=True)
-    config: MCAEnergyCalibrationConfig
+    config: Optional[MCAEnergyCalibrationConfig] = MCAEnergyCalibrationConfig()
     detector_config: MCADetectorConfig
+    remove: Optional[bool] = True
 
     _peak_fit_results: dict = PrivateAttr(default={})
 
@@ -1271,7 +1275,8 @@ class MCAEnergyCalibrationProcessor(_BaseEddProcessor):
         # Load the detector data
         # FIX input a numpy and create/use NXobject to numpy proc
         # FIX right now spec info is lost in output yaml, add to it?
-        nxentry = self.get_default_nxentry(self.get_data(data))
+        nxentry = self.get_default_nxentry(
+            self.get_data(data, remove=self.remove))
 
         # Check for available detectors and validate the raw detector
         # configuration
@@ -4002,11 +4007,13 @@ class EddSimProcessor(Processor):
                     ((a + a_range*ran_uni())*channel_bins +
                      b + b_range*ran_uni())*channel_bins +
                     c + c_range*ran_uni())
-                intensities = (
-                    ((energies/self.config.e_crit)**(-2/3)) * np.exp(
-                        -energies/self.config.e_crit -
-                        (self.config.e_low/energies)**3))
-                intensities[np.isnan(intensities)] = 0
+                mask = energies > self.config.e_low
+                intensities = np.zeros_like(energies, dtype=np.float64)
+                energies_masked = energies[mask]
+                intensities[mask] = (
+                    ((energies_masked/self.config.e_crit)**(-2/3)) * np.exp(
+                        -energies_masked/self.config.e_crit -
+                        (self.config.e_be_low/energies_masked)**3))
                 # Add Fluorescence peaks for a calibration sample
                 spectrum_xrf = np.zeros(
                     (self.config.num_bins), dtype=np.float64)
@@ -4020,10 +4027,17 @@ class EddSimProcessor(Processor):
                             center=e_xrf)
                     spectrum_xrf *= 0.5/spectrum_xrf.max()
                 # Add Bragg peaks
-                strain = 1 + self.config.strain*ran_uni()
+                strain = self.config.strain+self.config.strain_range*ran_uni()
+                # Quadratic approximation of scale factor from strain
+                #scale_factor = 2 - np.sqrt(1 + 2*strain)
+                # Cubic approximation of scale factor from strain
+                qq = 0.625 + 1.5*strain
+                sqrt_delta = np.sqrt(qq**2 + 27./64.)
+                scale_factor = \
+                    1.5 + (sqrt_delta-qq)**(1/3) - (sqrt_delta+qq)**(1/3)
                 spectrum = np.zeros((self.config.num_bins), dtype=np.float64)
                 for e_bragg, amp in zip(peak_locations, amps):
-                    center = strain*(
+                    center = scale_factor*(
                         e_bragg + self.config.peak_position_range*ran_uni())
                     if center < 0 or center > self.config.max_energy_kev:
                         continue
