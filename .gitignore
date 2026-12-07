@@ -50,6 +50,7 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+CHAP/test/edd/raw/
 examples/tomo/raw/
 examples/tomo/reduced/
 CHAP/test/tomo/raw/

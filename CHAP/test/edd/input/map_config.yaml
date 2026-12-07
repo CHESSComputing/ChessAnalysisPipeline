@@ -1,0 +1,13 @@
+title: multi_material_sim
+station: id1a3
+experiment_type: EDD
+sample:
+  name: multi_material_sim
+spec_scans:
+  - spec_file: ../raw/multi_material_sim/spec.log
+    scan_numbers: 1
+independent_dimensions:
+  - label: labx
+    units: mm
+    data_type: scan_column
+    name: labx
