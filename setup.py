@@ -91,14 +91,12 @@ setuptools.setup(
     ],
     python_requires='>=3.11',
     install_requires=[
-        'numpy',
-        'pydantic',
-        'pyyaml',
+        'numpy==2.4.6',
+        'pydantic==2.13.5',
+        'pyyaml==6.0.3',
     ],
     extras_require={
         'edd': [
-            'numpy==2.4.6',
-            'pydantic==2.13.5',
             'hexrd==0.10.6',
             'lmfit==1.3.4',
             'nexpy==2.1.0',
@@ -112,8 +110,6 @@ setuptools.setup(
             'requests==2.28.2',
         ],
         'giwaxs': [
-            'numpy==2.4.6',
-            'pydantic==2.13.5',
             'nexpy==2.1.0',
             'nexusformat==2.1.0',
             'pyfai==2026.9.0',
@@ -128,8 +124,6 @@ setuptools.setup(
             'chess-scanparsers'
         ],
         'saxswaxs': [
-            'numpy==2.4.6',
-            'pydantic==2.13.5',
             'lmfit==1.3.4',
             'nexpy==2.1.0',
             'nexusformat==2.1.0',
@@ -140,8 +134,6 @@ setuptools.setup(
             'chess-scanparsers',
         ],
         'tomo': [
-            'numpy==2.4.6',
-            'pydantic==2.13.5',
             'astra-toolbox==2.5.0',
             'lmfit==1.3.4',
             'nexpy==2.1.0',
