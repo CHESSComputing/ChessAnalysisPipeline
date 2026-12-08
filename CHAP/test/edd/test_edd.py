@@ -19,7 +19,7 @@ from CHAP.common.reader import (
     SpecReader,
     YAMLReader,
 )
-from CHAP.common.writer import FileTreeWriter#, YAMLWriter, NexusWriter
+from CHAP.common.writer import FileTreeWriter
 from CHAP.edd.processor import *
 from CHAP.utils.comparators import (
     dict_or_listlike_match,
@@ -37,12 +37,19 @@ class TestEdd:
         }
 
         # Create simulated calibration data without any noise
-        sample_name = 'ceria'
+        map_config = YAMLReader.run(
+            filename='map_config_ceria.yaml', **run_config)
+        sample_name = map_config['sample']['name']
+        station = map_config['station']
+        experiment_type = map_config['experiment_type']
         calibration_sim_config = {
             'energy_calibration_coeffs_range': [0.0, 0.0, 0.0],
+            'experiment_type': experiment_type,
+            'independent_dimensions': map_config['independent_dimensions'],
             'peak_position_range': 0.0,
             'sample_name': sample_name,
             'spectrum_noise': 0.0,
+            'station': station,
             'strain': 0.0,
             'tth': 5.1,
         }
@@ -58,18 +65,8 @@ class TestEdd:
             make_dirs=True, outputdir='raw', **run_config)
 
         # Read simulated calibration data
-        map_config = YAMLReader.run(filename='map_config.yaml', **run_config)
-        data.append(PipelineData(
-            data=map_config, schema='common.models.map.MapConfig'))
         calibration_data = SpecReader.run(
-            config={
-                'station': map_config['station'],
-                'experiment_type': map_config['experiment_type'],
-                'sample': {'name': sample_name},
-                'spec_scans': [
-                    {'spec_file': f'../raw/{sample_name}/spec.log',
-                     'scan_numbers': 1}],
-            },
+            config=map_config,
             detector_config={'detectors': [{'id': 0}, {'id': 11}, {'id': 22}]},
             **run_config)
         data.append(PipelineData(name='SpecReader', data=calibration_data))
@@ -81,9 +78,6 @@ class TestEdd:
                 'detectors': [{'id': 0}, {'id': 1}, {'id': 11}],
                 'mask_ranges': [[650, 850]]},
             remove=False, save_figures=False, **run_config)
-#        YAMLWriter.run(
-#            data=[PipelineData(data=energy_calibration_config)],
-#            filename='energy_calibration_result.yaml', force_overwrite=True, **run_config)
         data.append(PipelineData(
             name='MCAEnergyCalibrationProcessor',
             data=energy_calibration_config,
@@ -103,9 +97,6 @@ class TestEdd:
             config={'tth_initial_guess': calibration_sim_config['tth']},
             detector_config={'energy_mask_ranges': [[65, 175]]},
             save_figures=False, **run_config)
-#        YAMLWriter.run(
-#            data=[PipelineData(data=tth_calibration_config)],
-#            filename='tth_calibration_result.yaml', force_overwrite=True, **run_config)
         data.append(PipelineData(
             name='MCATthCalibrationProcessor', data=tth_calibration_config,
             schema='edd.models.MCATthCalibrationConfig'))
@@ -120,63 +111,120 @@ class TestEdd:
         if not match:
             raise AssertionError(error_msg)
 
-        # Create simulated multi material data without any noise
+        # Create simulated single material data without any noise
+        map_config = YAMLReader.run(filename='map_config_sm.yaml', **run_config)
+        assert map_config['experiment_type'] == experiment_type
+        assert map_config['station'] == station
         sample_name = map_config['sample']['name']
-        multi_material_sim_config = {
+        sim_config = {
             'energy_calibration_coeffs_range': [0.0, 0.0, 0.0],
+            'experiment_type': experiment_type,
+            'independent_dimensions': map_config['independent_dimensions'],
+            'materials': [
+                {'material_name': 'idk', 'sgnum': 194,
+                 'lattice_parameters': [2.9216732860334176, 4.660274622008106],
+                }],
+            'peak_position_range': 0.0,
+            'sample_name': sample_name,
+            'sample_type': 'strainanalysis',
+            'scan_numbers': map_config['spec_scans'][0]['scan_numbers'],
+            'spectrum_noise': 0.0,
+            'station': station,
+            'strain': 0.01,
+            'strain_range': 0.0,
+            'tth': calibration_sim_config['tth'],
+        }
+        material_sim = EddSimProcessor.run(
+            config=sim_config, detector_config=detector_config,
+            outputdir='raw', **run_config)
+        FileTreeWriter.run(
+            data=[PipelineData(data=material_sim)], force_overwrite=True,
+            make_dirs=True, outputdir='raw', **run_config)
+
+        # Create single material data map
+        material_map = MapProcessor.run(
+            config=map_config,
+            detector_config={'detectors': [{'id': 0}, {'id': 11}, {'id': 22}]},
+            **run_config)
+        data.append(PipelineData(
+            name='MapProcessor', data=material_map,
+            schema='common.models.map.MapConfig'))
+        logging.info('Matching "map_sm.nxs"')
+        match, error_msg = nxs_match(
+            material_map,
+            NexusReader.run(filename='../expected/map_sm.nxs', **run_config))
+        if not match:
+            raise AssertionError(error_msg)
+
+        # Perform single material strain analysis
+        material_strain = StrainAnalysisProcessor.run(
+            data=data,
+            config={
+                'materials': sim_config['materials'],
+                'num_proc': 1},
+            detector_config={'energy_mask_ranges': [[90, 115]]},
+            save_figures=False, **run_config)
+        logging.info('Matching "strain_map_sm.nxs"')
+        match, error_msg = nxs_match(
+            material_strain,
+            NexusReader.run(filename='../expected/strain_map_sm.nxs',
+                **run_config))
+        if not match:
+            raise AssertionError(error_msg)
+
+        # Create simulated multi material data without any noise
+        map_config = YAMLReader.run(filename='map_config_mm.yaml', **run_config)
+        assert map_config['experiment_type'] == experiment_type
+        assert map_config['station'] == station
+        sample_name = map_config['sample']['name']
+        sim_config.update({
             'materials': [
                 {'material_name': 'Ag', 'sgnum': 225,
                  'lattice_parameters': 4.05},
                 {'material_name': 'Cu', 'sgnum': 225,
                  'lattice_parameters': 3.64}],
-            'peak_position_range': 0.0,
+            'num_scans': map_config['spec_scans'][0]['scan_numbers'],
             'sample_name': sample_name,
-            'sample_type': 'strainanalysis',
-            'spectrum_noise': 0.0,
-            'strain': 0.01,
-            'strain_range': 0.0,
-            'tth': calibration_sim_config['tth'],
-        }
-        multi_material_sim = EddSimProcessor.run(
-            config=multi_material_sim_config, detector_config=detector_config,
+        })
+        material_sim = EddSimProcessor.run(
+            config=sim_config, detector_config=detector_config,
             outputdir='raw', **run_config)
         FileTreeWriter.run(
-            data=[PipelineData(data=multi_material_sim)], force_overwrite=True,
+            data=[PipelineData(data=material_sim)], force_overwrite=True,
             make_dirs=True, outputdir='raw', **run_config)
 
         # Create multi material data map
-        multi_material_map = MapProcessor.run(
+        material_map = MapProcessor.run(
             config=map_config,
             detector_config={'detectors': [{'id': 0}, {'id': 12}, {'id': 22}]},
             **run_config)
-#        NexusWriter.run(
-#            data=[PipelineData(data=multi_material_map)],
-#            filename='map.nxs', force_overwrite=True, **run_config)
         data.append(PipelineData(
-            name='MapProcessor', data=multi_material_map,
+            name='MapProcessor', data=material_map,
             schema='common.models.map.MapConfig'))
-        logging.info('Matching "map.nxs"')
+        logging.info('Matching "map_mm.nxs"')
         match, error_msg = nxs_match(
-            multi_material_map,
-            NexusReader.run(filename='../expected/map.nxs', **run_config))
+            material_map,
+            NexusReader.run(filename='../expected/map_mm.nxs', **run_config))
         if not match:
             raise AssertionError(error_msg)
 
         # Perform multi material strain analysis
-        multi_material_strain = StrainAnalysisProcessor.run(
+        tth_calibration_config = YAMLReader.run(
+            filename='../expected/tth_calibration_result.yaml', **run_config)
+        data.append(PipelineData(
+            name='MCATthCalibrationProcessor', data=tth_calibration_config,
+            schema='edd.models.MCATthCalibrationConfig'))
+        material_strain = StrainAnalysisProcessor.run(
             data=data,
             config={
-                'materials': multi_material_sim_config['materials'],
+                'materials': sim_config['materials'],
                 'num_proc': 1},
             detector_config={'energy_mask_ranges': [[92, 145]]},
             save_figures=False, **run_config)
-#        NexusWriter.run(
-#            data=[PipelineData(data=multi_material_strain)],
-#            filename='strain_map.nxs', force_overwrite=True, **run_config)
-        logging.info('Matching "strain_map.nxs"')
+        logging.info('Matching "strain_map_mm.nxs"')
         match, error_msg = nxs_match(
-            multi_material_strain,
-            NexusReader.run(filename='../expected/strain_map.nxs',
+            material_strain,
+            NexusReader.run(filename='../expected/strain_map_mm.nxs',
                 **run_config))
         if not match:
             raise AssertionError(error_msg)

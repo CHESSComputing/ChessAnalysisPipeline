@@ -71,7 +71,6 @@ def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=True):
                     va, vb, rtol=rtol, atol=atol, equal_nan=equal_nan)
                 if not match[0]:
                     raise AssertionError(match[1])
-                return
             elif va != vb:
                 raise AssertionError(
                     f'Value mismatch: {va}, {type(va)} != {vb} {type(vb)}')

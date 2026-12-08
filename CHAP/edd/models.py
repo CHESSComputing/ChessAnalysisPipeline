@@ -32,7 +32,10 @@ from typing_extensions import Annotated
 
 # Local modules
 from CHAP.models import CHAPBaseModel
-from CHAP.common.models.map import Detector
+from CHAP.common.models.map import (
+    Detector,
+    IndependentDimension,
+)
 from CHAP.utils.models import MultipeakModel
 #from CHAP.utils.parfile import ParFile
 
@@ -1011,6 +1014,9 @@ class EddSimConfig(CHAPBaseModel):
     :ivar fwhm_xrf: Fluorescence peak's FWHM due to detector noise
         (keV), defaults to `0.35` (a typical value for `HPGe`).
     :vartype fwhm_xrf: float, optional
+    :ivar independent_dimensions: Data sources representing the raw
+        values of each independent dimension of the map.
+    :vartype independent_dimensions: list[PointByPointScanData]
     :ivar intensity_norm: Incident beam normalization constant,
         defaults to `10000`.
     :vartype intensity_norm: float, optional
@@ -1022,8 +1028,6 @@ class EddSimConfig(CHAPBaseModel):
     :vartype max_energy_kev: float, optional
     :ivar num_bins: Number of MCA channels, defaults to `4096`.
     :vartype num_bins: int, optional
-    :ivar num_scans: Number of simulated spec scans, defaults to `1`.
-    :vartype num_scans: int, optional
     :ivar peak_amplitudes_xrf: Relative theoretical intensities of the
         fluorescence peaks to use for creating calibration spectra,
         defaults to `[55, 100, 29, 7]` for `CeO2`.
@@ -1049,6 +1053,8 @@ class EddSimConfig(CHAPBaseModel):
         `'calibration'`.
     :vartype sample_type: Literal['calibration', 'strainanalysis'],
         optional
+    :ivar scan_numbers: Scan numbers to use.
+    :vartype scan_numbers: int or list[int] or str
     :ivar seed: Random number generator seed, defaults to `0`.
     :vartype seed: int, optional
     :ivar spectrum_noise: Scale of the random noise level in the
@@ -1087,11 +1093,12 @@ class EddSimConfig(CHAPBaseModel):
     fwhm: Optional[confloat(gt=0, allow_inf_nan=False)] = 1.0
     fwhm_xrf: Optional[confloat(gt=0, allow_inf_nan=False)] = 0.35
     intensity_norm: Optional[conint(gt=0)] = 10000
+    independent_dimensions: conlist(
+        item_type=IndependentDimension, min_length=1) = None
     materials: Optional[conlist(item_type=MaterialConfig)] = [MaterialConfig(
         material_name='CeO2', lattice_parameters=5.41153, sgnum=225)]
     max_energy_kev: Optional[confloat(gt=0, allow_inf_nan=False)] = 200.0
     num_bins: Optional[conint(gt=0)] = 4096
-    num_scans: Optional[conint(gt=0)] = 1
     peak_amplitudes_xrf: Optional[conlist(
         min_length=2, item_type=confloat(ge=0, allow_inf_nan=False))] = [
             55, 100, 29, 7]
@@ -1105,6 +1112,8 @@ class EddSimConfig(CHAPBaseModel):
     sample_name: Optional[
         constr(strip_whitespace=True, min_length=1)] = 'ceria'
     sample_type: Literal['calibration', 'strainanalysis'] = 'calibration'
+    scan_numbers: Union[
+        constr(min_length=1), conlist(item_type=conint(gt=0))] = [1]
     seed: Optional[conint(ge=0)] = 0
     spectrum_noise: Optional[confloat(ge=0, allow_inf_nan=False)] = 0.005
     station: Optional[Literal['id1a3', 'id3a']] = 'id1a3'
@@ -1113,6 +1122,46 @@ class EddSimConfig(CHAPBaseModel):
     tth: Optional[confloat(gt=0, allow_inf_nan=False)] = None
     tth_max: Optional[confloat(gt=0, allow_inf_nan=False)] = None
     tth_tol: Optional[confloat(gt=0, allow_inf_nan=False)] = None
+
+    @field_validator('independent_dimensions')
+    @classmethod
+    def validate_independent_dimensions(cls, independent_dimensions):
+        """Validate the specified 2&theta value.
+
+        :param independent_dimensions: Data sources representing the raw
+            values of each independent dimension of the map.
+        :type independent_dimensions: list[PointByPointScanData]
+        :raises ValueError: If 2&theta not specified.
+        :return: Validated 2&theta value.
+        :rtype: float
+        """
+        if independent_dimensions is None:
+            raise ValueError(
+                f'Missing required input parameter "independent_dimensions"')
+        return independent_dimensions
+
+    @field_validator('scan_numbers', mode='before')
+    @classmethod
+    def validate_scan_numbers(cls, scan_numbers, info):
+        """Validate the specified list of scan numbers.
+
+        :param scan_numbers: Scan numbers.
+        :type scan_numbers: int or list[int] or str
+        :param info: Model parameter validation information.
+        :type info: pydantic.ValidationInfo
+        :raises ValueError: If a specified scan number is not found in
+            the SPEC file.
+        :return: Validated scan numbers.
+        :rtype: list[int]
+        """
+        if isinstance(scan_numbers, int):
+            scan_numbers = [scan_numbers]
+        elif isinstance(scan_numbers, str):
+            # Local modules
+            from CHAP.utils.general import string_to_list
+
+            scan_numbers = string_to_list(scan_numbers)
+        return scan_numbers
 
     @field_validator('tth')
     @classmethod

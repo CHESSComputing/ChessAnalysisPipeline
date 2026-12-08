@@ -1,0 +1,13 @@
+title: ceria_sim
+station: id1a3
+experiment_type: EDD
+sample:
+  name: ceria
+spec_scans:
+  - spec_file: ../raw/ceria/spec.log
+    scan_numbers: 1
+independent_dimensions:
+  - label: labx
+    units: mm
+    data_type: scan_column
+    name: labx

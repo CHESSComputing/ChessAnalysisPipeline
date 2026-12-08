@@ -3967,6 +3967,14 @@ class EddSimProcessor(Processor):
         np.random.seed(self.config.seed)
 
         # Create the SPEC file header
+        independent_dimensions = self.config.independent_dimensions
+        dim_names = ''
+        for dim in independent_dimensions:
+            if dim.data_type != 'scan_column':
+                raise NotImplementedError(
+                    f'{dim["data_type"]} not yet '
+                    'implemented as independent dimension data type')
+            dim_names += dim.name
         spec_filename = os.path.join(
             self.outputdir, f'{self.config.sample_name}/spec.log')
         spec_file = [f'#F {spec_filename}']
@@ -3974,7 +3982,7 @@ class EddSimProcessor(Processor):
         spec_file.append(
             f'#D {datetime.now().strftime("%a %b %d %I:%M:%S %Y")}')
         spec_file.append(f'#C spec  User = chess_{self.config.station}\n')
-        spec_file.append('#O0 labx')
+        spec_file.append(f'#O0 {dim_names}')
         spec_file.append('')
 
         # Create the Bragg peak locations and amplitudes
@@ -3999,7 +4007,8 @@ class EddSimProcessor(Processor):
             self.config.energy_calibration_coeffs_range)
         channel_bins = np.array(range(self.config.num_bins))
         nxentry = NXentry()
-        for scan_number in range(1, 1+self.config.num_scans):
+        num_scan = len(self.config.scan_numbers)
+        for n_scan, scan_number in enumerate(self.config.scan_numbers):
             # Create the detector data
             spectra = []
             for _ in self.detector_config.detectors:
@@ -4027,7 +4036,8 @@ class EddSimProcessor(Processor):
                             center=e_xrf)
                     spectrum_xrf *= 0.5/spectrum_xrf.max()
                 # Add Bragg peaks
-                strain = self.config.strain+self.config.strain_range*ran_uni()
+                strain = (n_scan/max(1, num_scan-1)) * (
+                    self.config.strain+self.config.strain_range*ran_uni())
                 # Quadratic approximation of scale factor from strain
                 #scale_factor = 2 - np.sqrt(1 + 2*strain)
                 # Cubic approximation of scale factor from strain
@@ -4079,10 +4089,12 @@ class EddSimProcessor(Processor):
             spec_file.append(f'#S {scan_number}  tseries 1 1.0 0')
             spec_file.append(
                 f'#D {datetime.now().strftime("%a %b %d %I:%M:%S %Y")}')
-            spec_file.append('#P0 0.0')
+            coords = "".join(
+                str(n_scan/max(1, num_scan-1)) for _ in independent_dimensions)
+            spec_file.append(f'#P0 {coords}')
             spec_file.append('#N 1')
-            spec_file.append('#L labx')
-            spec_file.append('0.0')
+            spec_file.append(f'#L {dim_names}')
+            spec_file.append(f'{coords}')
             spec_file.append('')
 
         # Add spec file to output
