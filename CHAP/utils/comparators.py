@@ -6,7 +6,7 @@
 import numpy as np
 
 
-def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=False):
+def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=True):
     """Return true if the two NeXus style
     `NXobject <https://manual.nexusformat.org/classes/base_classes/NXobject.html#index-0>`__
     objects "match" -- they must be exactly identical or within the
@@ -24,7 +24,7 @@ def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=False):
         defaults to `1e-08`.
     :type atol: float, optional
     :param equal_nan: If True, NaNs will compare as equal in
-        :class:`~CHAP.utiles.comparators`, defaults to `False`.
+        :class:`~CHAP.utiles.comparators`, defaults to `True`.
     :type equal_nan: bool, optional
     :return: Whether nxobject_a matches nxobject_b or not and the error
         message (`''` upon success).
@@ -62,10 +62,11 @@ def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=False):
         if set(a_attrs) != set(b_attrs):
             raise AssertionError(
                 f'Attributes mismatch {a.nxname}: {a_attrs} vs {b_attrs}')
-        for k, va in a_attrs.items():
-            vb = b_attrs[k]
-            if (isinstance(va, np.ndarray) or isinstance(va, float)
-                    or isinstance(vb, float)):
+        for k in a_attrs.keys():
+            va = a_attrs[k].nxdata
+            vb = b_attrs[k].nxdata
+            if (isinstance(va, np.ndarray) or isinstance(vb, np.ndarray)
+                    or isinstance(va, float) or isinstance(vb, float)):
                 match = dict_or_listlike_match(
                     va, vb, rtol=rtol, atol=atol, equal_nan=equal_nan)
                 if not match[0]:
@@ -120,7 +121,7 @@ def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=False):
 
 
 def dict_or_listlike_match(
-        object_a, object_b, rtol=1e-05, atol=1e-08, equal_nan=False):
+        object_a, object_b, rtol=1e-05, atol=1e-08, equal_nan=True):
     """Return true if the two dictionary or list-like style objects
     "match" -- they must be exactly identical or within the rtol and
     atol limits for floats. List-like fields are compared with
@@ -135,7 +136,7 @@ def dict_or_listlike_match(
         defaults to `1e-08`.
     :type atol: float, optional
     :param equal_nan: If True, NaNs will compare as equal in
-        `np.testing.assert_allclose`, defaults to `False`.
+        `np.testing.assert_allclose`, defaults to `True`.
     :type equal_nan: bool, optional
     :return: Whether object_a matches object_b or not and the error
         message (`''` upon success).
