@@ -2843,7 +2843,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                         calibration_detectors[
                             int(calibration_detector_ids.index(detector_id))])
                     detectors.append(detector)
-                elif raw_detector_data.sum():
+                elif raw_detector_data.sum() or not self.update:
                     for k, v in nxdata[detector_id].attrs.items():
                         detector.attrs[k] = v.nxdata
                     if self.config.abs_height_cutoff is not None:
