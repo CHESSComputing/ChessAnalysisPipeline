@@ -3405,39 +3405,53 @@ class ZarrToNexusProcessor(Processor):
                 self.logger.info(f'Copying {zarr_group.path}')
                 # Copy attributes (skip the internal link-metadata key)
                 for attr_key, attr_value in zarr_group.attrs.items():
-                    if attr_key != '__nxlinks__':
-                        nexus_group.attrs[attr_key] = attr_value
+                    if attr_key not in ('__nxlinks__', 'NX_class', 'maxshape'):
+                        converted = self.h5_attr_value(attr_value)
+                        if isinstance(converted, tuple):
+                            value, dtype = converted
+                            nexus_group.attrs.create(
+                                attr_key, value, dtype=dtype
+                            )
+                        else:
+                            nexus_group.attrs[attr_key] = converted
 
                 # Copy datasets and sub-groups
                 for key, item in zarr_group.members():
                     if isinstance(item, zarr.Array):
                         self.logger.info(f'Copying {zarr_group.path}/{key}')
-                        # Copy dataset
                         data = item.__array__()
-                        if isinstance(data.dtype, np.dtypes.StringDType):
-                            data = np.array(data.tolist(), dtype=object)
-                            nexus_dset = nexus_group.create_dataset(
-                                name=key,
-                                data=data,
-                                dtype=h5py.string_dtype(),
-                                # chunks=item.chunks, # FIXME
-                                compression='gzip',
-                                compression_opts=4,  # GZIP compression level
-                                maxshape=(None, *item.shape[1:]),
+                        dset_kwargs = {
+                            'name': key,
+                            'maxshape': item.attrs.get('maxshape'),
+                        }
+                        if item.ndim > 0:
+                            # Options for non-scalar datasets only
+                            dset_kwargs.update({
+                                'chunks': item.chunks,
+                                'compression': 'gzip',
+                                'compression_opts': 4, # GZIP compression level
+                            })
+                        if data.dtype.kind in ('U', 'O'):
+                            # Handle dtype for unicode strings and objects
+                            dset_kwargs['dtype'] = h5py.string_dtype(
+                                encoding='utf-8'
                             )
+                            data = data.astype(object)
                         else:
-                            nexus_dset = nexus_group.create_dataset(
-                                name=key,
-                                data=data,
-                                # chunks=item.chunks, # FIXME
-                                compression='gzip',
-                                compression_opts=4,  # GZIP compression level
-                                maxshape=(None, *item.shape[1:]),
-                                fillvalue=item.fill_value,
-                            )
-                        # Copy dataset attributes
-                        for attr_key, attr_value in item.attrs.items():
-                            nexus_dset.attrs[attr_key] = attr_value
+                            dset_kwargs['dtype'] = data.dtype
+                        dset_kwargs['data'] = data
+                        dset = nexus_group.create_dataset(**dset_kwargs)
+                        for k, v in item.attrs.items():
+                            # Convert zarr attributes to types
+                            # appropriate for H5 attributes. Assign
+                            # them to the new dataset.
+                            if k not in ('__nxlinks__', 'NX_class', 'maxshape'):
+                                converted = self.h5_attr_value(v)
+                                if isinstance(converted, tuple):
+                                    value, dtype = converted
+                                    dset.attrs.create(k, value, dtype=dtype)
+                                else:
+                                    dset.attrs[k] = converted
                     elif isinstance(item, zarr.Group):
                         # Recursively copy subgroup
                         nexus_subgroup = nexus_group.create_group(key)
@@ -3457,6 +3471,75 @@ class ZarrToNexusProcessor(Processor):
             # Start copying from the root group
             copy_group(zarr_file, nexus_file)
 
+    def h5_attr_value(self, zarr_attr_value):
+        """Convert a Zarr attribute value into an h5py-compatible value."""
+        import h5py
+        import json
+
+        # NumPy scalar
+        if isinstance(zarr_attr_value, np.generic):
+            zarr_attr_value = zarr_attr_value.item()
+
+        # None and dictionaries: preserve structure as JSON
+        if zarr_attr_value is None or isinstance(zarr_attr_value, dict):
+            return json.dumps(zarr_attr_value, default=self.json_default)
+
+        # NumPy arrays
+        if isinstance(zarr_attr_value, np.ndarray):
+            if zarr_attr_value.dtype.kind in ('U', 'T'):
+                return (zarr_attr_value.astype(object),
+                        h5py.string_dtype('utf-8'))
+
+            if zarr_attr_value.dtype.kind == 'O':
+                return self.h5_attr_value(zarr_attr_value.tolist())
+
+            return zarr_attr_value
+
+        # Python strings
+        if isinstance(zarr_attr_value, str):
+            return zarr_attr_value
+
+        # Lists and tuples
+        if isinstance(zarr_attr_value, (list, tuple)):
+            if not zarr_attr_value:
+                return np.asarray(zarr_attr_value)
+
+            # Homogeneous string sequences
+            if all(isinstance(x, str) for x in zarr_attr_value):
+                return (
+                    np.asarray(zarr_attr_value, dtype=object),
+                    h5py.string_dtype('utf-8')
+                )
+
+            # Homogeneous numeric / boolean sequences
+            if all(
+                isinstance(x, (int, float, complex, bool, np.number))
+                for x in zarr_attr_value
+            ):
+                return np.asarray(zarr_attr_value)
+
+            # Nested or mixed values: preserve as JSON
+            return json.dumps(zarr_attr_value, default=self.json_default)
+
+        # Other Python scalar types
+        if isinstance(zarr_attr_value, (bool, int, float, complex, bytes)):
+            return zarr_attr_value
+
+        raise TypeError(
+            'Unsupported HDF5 attribute type: '
+            f'{type(zarr_attr_value).__name__}'
+        )
+    def json_default(self, obj):
+        """Convert NumPy values into JSON-compatible Python values."""
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        if isinstance(obj, np.generic):
+            return obj.item()
+        if isinstance(obj, bytes):
+            return obj.decode('utf-8')
+        if isinstance(obj, (set, tuple)):
+            return list(obj)
+        raise TypeError(f'Cannot JSON-serialize {type(obj).__name__}')
 
 if __name__ == '__main__':
     # Local modules
