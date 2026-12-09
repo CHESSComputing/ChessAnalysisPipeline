@@ -78,6 +78,8 @@ class Detector(CHAPBaseModel):
 
     id_: constr(min_length=1) = Field(alias='id')
     shape: Optional[Union[tuple[int], tuple[int, int]]] = None
+    dtype: Optional[str] = 'uint64'
+    fill_value: Optional[object] = 0
     attrs: Optional[dict] = {}
 
     @field_validator('id_', mode='before')
@@ -131,6 +133,36 @@ class Detector(CHAPBaseModel):
         :type: str
         """
         return self.id_
+
+    def tree(self, dataset_shape, dataset_maxshape, dataset_chunks):
+        """Return a nested dict representing this detector as a zarr
+        dataset specification within the map's output container.
+
+        :param dataset_shape: Shape of the map dimensions (excluding the
+            detector's own signal dimensions).
+        :type dataset_shape: tuple[int, ...]
+        :param dataset_maxshape: Maximum shape of the map dimensions,
+            used to allow resizable datasets (use ``None`` for
+            unlimited axes).
+        :type dataset_maxshape: tuple[int or None, ...]
+        :param dataset_chunks: Chunk shape along the map dimensions,
+            or ``'auto'``.
+        :type dataset_chunks: list[int] or str
+        :returns: Nested dict representing this detector as a zarr
+            dataset specification.
+        :rtype: dict
+        """
+        return {
+            'attributes': {
+                'NX_class': 'NXfield',
+                **self.attrs,
+            },
+            'shape': (*dataset_shape, *self.shape),
+            'dtype': self.dtype,
+            'maxshape': (*dataset_maxshape, *self.shape),
+            'chunks': (*dataset_chunks, *self.shape),
+            'fill_value': self.fill_value,
+        }
 
 
 class DetectorConfig(CHAPBaseModel):
@@ -190,6 +222,27 @@ class Sample(CHAPBaseModel):
     name: constr(min_length=1)
     description: Optional[str] = ''
 
+    def tree(self):
+        """Return a nested dict representing this sample as an NXsample
+        group within the map's output container.
+
+        :returns: Nested dict representing this sample as an NXsample
+            group, containing a ``description`` NXfield child.
+        :rtype: dict
+        """
+        return {
+            'attributes': {
+                'NX_class': 'NXsample'
+            },
+            'children': {
+                'description': {
+                    'attributes': {
+                        'NX_class': 'NXfield'
+                    },
+                    'data': self.description,
+                }
+            }
+        }
 
 class SpecScans(CHAPBaseModel):
     """Class representing a set of scans from a single SPEC file.
@@ -344,6 +397,34 @@ class SpecScans(CHAPBaseModel):
             tuple([detector.prefix for detector in detectors]),
             self.spec_file, scan_number, scan_step_index)
 
+    @property
+    def name(self):
+        if len(self.scanparsers) > 0:
+            name = self.scanparsers[0].scan_name
+        else:
+            if str(self.spec_file).endswith('spec.log'):
+                split_idx = -2
+            else:
+                split_idx = -1
+            name = str(scans.spec_file).split('/')[split_idx]
+        return name
+
+    def tree(self):
+        """Return a nested dict representing this set of SPEC scans as
+        an NXfield within the map's output container.
+
+        :returns: Nested dict representing the scan numbers for this
+            SPEC file as an NXfield, with the SPEC file path stored as
+            an attribute.
+        :rtype: dict
+        """
+        return {
+            'attributes': {
+                'NX_class': 'NXfield',
+                'spec_file': str(self.spec_file),
+            },
+            'data': np.array(self.scan_numbers, dtype='uint16'),
+        }
 
 @cache
 def get_available_scan_numbers(spec_file):
@@ -436,6 +517,21 @@ class PointByPointScanData(CHAPBaseModel):
     ]
     name: constr(strip_whitespace=True, min_length=1)
     ndigits: Optional[conint(ge=0)] = None
+
+    @property
+    def dtype(self):
+        if self.data_type in ('scan_number', 'scan_step_index'):
+            return 'uint8'
+        elif self.data_type in ('detector_log_timestamps',
+                                'scan_start_time', 'spec_epoch'):
+            return 'ufloat64'
+        else:
+            return 'float64'
+    @property
+    def fill_value(self):
+        if 'float' in self.dtype:
+            return np.nan
+        return 0
 
     @field_validator('label')
     @classmethod
@@ -650,6 +746,43 @@ class PointByPointScanData(CHAPBaseModel):
             scanparser = get_scanparser(spec_scans.spec_file, scan_number)
             return np.array(scanparser.spec_scan_npts * [val[0]])
         return val
+
+    def tree(self, dataset_shape, dataset_maxshape, dataset_chunks):
+        """Return a nested dict representing this scalar data field as a
+        zarr dataset specification within the map's output container.
+
+        :param dataset_shape: Shape of the map dimensions.
+        :type dataset_shape: tuple[int, ...]
+        :param dataset_maxshape: Maximum shape of the map dimensions,
+            used to allow resizable datasets (use ``None`` for
+            unlimited axes).
+        :type dataset_maxshape: tuple[int or None, ...]
+        :param dataset_chunks: Chunk shape along the map dimensions,
+            or ``'auto'``.
+        :type dataset_chunks: list[int] or str
+        :returns: Nested dict representing this scalar data field as a
+            zarr dataset specification, with field metadata stored as
+            NXfield attributes.
+        :rtype: dict
+        """
+        attrs = {
+            k: v for k, v in self.model_dump().items() if v is not None
+        }
+        attrs['local_name'] = self.name
+        attrs['long_name'] = f'{self.label} ({self.units})'
+        del attrs['name']
+        del attrs['label']
+        return {
+            'attributes': {
+                'NX_class': 'NXfield',
+                **attrs,
+            },
+            'shape': dataset_shape,
+            'dtype': self.dtype,
+            'maxshape': dataset_maxshape,
+            'chunks': dataset_chunks,
+            'fill_value': self.fill_value,
+        }
 
 @cache
 def get_spec_motor_value(
@@ -1575,6 +1708,133 @@ class MapConfig(CHAPBaseModel):
         return data.get_value(
             scans, scan_number, scan_step_index, self.scalar_data)
 
+    def tree(self, dataset_shape, dataset_maxshape, dataset_chunks,
+                  nxlinks=None, detector_config=None):
+        """Return a nested dict representing the tree for this map's
+        hierarchical output container.
+
+        :param dataset_shape: Shape of the independent dimensions of
+            the output map / dataset (excluding any signal
+            dimensions).
+        :type dataset_shape: tuple[int, ...]
+        :param dataset_maxshape: Maximum shape of the map dimensions,
+            used to allow resizable datasets (use ``None`` for
+            unlimited axes).
+        :type dataset_maxshape: tuple[int or None, ...]
+        :param dataset_chunks: Chunk shape along the map dimensions,
+            or ``'auto'``.
+        :type dataset_chunks: list[int] or str
+        :param nxlinks: NeXus path(s) to link into the ``data`` group.
+            When the zarr tree is written to a ``.zarr`` file and
+            converted to ``.nxs`` with
+            :class:`~CHAP.common.processor.ZarrToNexusProcessor`, each
+            path produces an ``NXlink`` whose name is
+            ``os.path.basename(path)``.  Accepts a single path string or
+            a list of path strings.  All links must be explicit; none are
+            auto-generated.
+        :type nxlinks: str or list[str], optional
+        :param detector_config: Configuration for detectors to use in
+            this map. Defaults to `None`.
+        :type detector_config: CHAP.common.models.map.DetectorConfig, optional
+        :returns: Nested dict representing the tree for this map /
+            dataset.
+        :rtype: dict
+        """
+        if isinstance(nxlinks, str):
+            nxlinks = [nxlinks]
+        data_attrs = {}
+        if nxlinks:
+            data_attrs['__nxlinks__'] = {
+                os.path.basename(p): p for p in nxlinks
+            }
+
+        # Build links from data/ pointing to independent_dimensions/
+        # and scalar_data/ items
+        data_links = {
+            **{
+                dim.label: f'{self.title}/independent_dimensions/{dim.label}'
+                for dim in self.independent_dimensions
+            },
+            **{
+                scalar.label: f'{self.title}/scalar_data/{scalar.label}'
+                for scalar in self.all_scalar_data
+            }
+        }
+        nxlinks_dict = data_attrs.get('__nxlinks__', {})
+        nxlinks_dict.update(data_links)
+        data_attrs['__nxlinks__'] = nxlinks_dict
+
+        if detector_config is not None:
+            detectors = detector_config.detectors
+            data_attrs['signal'] = detectors[0].get_id()
+        else:
+            detectors = []
+
+        entry_children = {
+            'map_config': {
+                'attributes': {'NX_class': 'NXfield'},
+                'data': self.model_dump_json(),
+            },
+            self.sample.name: self.sample.tree(),
+            'independent_dimensions': {
+                'attributes': {'NX_class': 'NXdata'},
+                'children': {
+                    dim.label: dim.tree(
+                        dataset_shape, dataset_maxshape, dataset_chunks,
+                    ) for dim in self.independent_dimensions
+                },
+            },
+            'scalar_data': {
+                'attributes': {'NX_class': 'NXdata'},
+                'children': {
+                    scalar.label: scalar.tree(
+                        dataset_shape, dataset_maxshape, dataset_chunks,
+                    ) for scalar in self.all_scalar_data
+                },
+            },
+            'data': {
+                'attributes': {
+                    'NX_class': 'NXdata',
+                    **data_attrs,
+                },
+                'children': {
+                    **{det.get_id(): det.tree(
+                        dataset_shape, dataset_maxshape, dataset_chunks,
+                    ) for det in detectors},
+                },
+            },
+            'spec_scans': {
+                'attributes': {'NX_class': 'NXcollection'},
+                'children': {
+                    scans.name: scans.tree()
+                    for scans in self.spec_scans
+                },
+            },
+        }
+        if detector_config is not None:
+            entry_children['detector_config'] = {
+                'attributes': {'NX_class': 'NXfield'},
+                'data': detector_config.model_dump_json(),
+            }
+            entry_children['detector_ids'] = {
+                'attributes': {'NX_class': 'NXfield'},
+                'data': np.array([det.get_id() for det in detectors],
+                                 dtype='T'), # Variable length strings
+            }
+
+        return {
+            'attributes': {'NX_class': 'NXroot'},
+            'children': {
+                self.title: {
+                    'attributes': {
+                        'NX_class': 'NXentry',
+                        'station': self.station,
+                        **self.attrs,
+                    },
+                    'children': entry_children,
+                },
+            },
+        }
 
 def import_scanparser(station, experiment):
     """Given the name of a CHESS station and experiment type, import
