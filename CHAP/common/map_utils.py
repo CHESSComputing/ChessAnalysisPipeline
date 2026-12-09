@@ -5,11 +5,14 @@
 # System modules
 import os
 from typing import (
+    Annotated,
+    Literal,
     Optional,
     Union,
 )
 
 # Third party modules
+from annotated_types import MinLen
 from pydantic import (
     Field,
     FilePath,
@@ -368,6 +371,87 @@ class MapSliceProcessor(Processor):
                     'idx': ps['map_indices'],
                 } for det in self.detector_config.detectors])
         return data_points
+
+
+class SetupMapProcessor(Processor):
+    """Processor to create an output container for raw data described by
+    a :class:`~CHAP.common.models.map.MapConfig`, organized as a
+    hierarchical tree structure.
+
+    :ivar map_config: Map configuration.
+    :vartype map_config: MapConfig
+    :ivar detector_config: Detector configurations.
+    :vartype detector_config: :class:`~CHAP.common.models.map.DetectorConfig`
+    :ivar dataset_shape: Shape of the completed dataset that will be
+        processed later on (shape of the measurement itself, *not*
+        including the dimensions of any signals collected at each point
+        in that measurement). Defaults to ``[0]``.
+    :vartype dataset_shape: list[int], optional
+    :ivar dataset_maxshape: Maximum shape of the dataset along each
+        dimension.  Use ``None`` for a given axis to leave it
+        unlimited (resizable).  Defaults to ``None``.
+    :vartype dataset_maxshape: tuple[int or None, ...], optional
+    :ivar dataset_chunks: Extent of chunks along each dimension of the
+        completed dataset / measurement. Choose this according to how
+        you will process your data -- for example, if your
+        ``dataset_shape`` is ``[m, n]``, and you are planning to
+        process each of the ``m`` rows as chunks, ``dataset_chunks``
+        should be ``[1, n]``; if you plan to process each of the ``n``
+        columns as chunks, ``dataset_chunks`` should be ``[m, 1]``.
+        Defaults to ``"auto"``.
+    :vartype dataset_chunks: list[int] or Literal["auto"], optional
+    :ivar return_type: Format of the output container.  ``"zarr"``
+        writes a ``.zarr`` store; ``"nxs"`` writes a NeXus file.
+        Defaults to ``"zarr"``.
+    :vartype return_type: Literal["zarr", "nxs"], optional
+    """
+
+    pipeline_fields: dict = Field(
+        default={
+            'map_config': 'common.models.map.MapConfig',
+            'detector_config': 'common.models.map.DetectorConfig'
+        },
+        init_var=True)
+    map_config: MapConfig
+    detector_config: DetectorConfig
+    dataset_shape: Optional[
+        Annotated[tuple[conint(ge=0), ...], MinLen(1)]] = [0]
+    dataset_maxshape: Optional[
+        Annotated[tuple[Optional[conint(ge=0)], ...], MinLen(1)]] = (None)
+    dataset_chunks: Optional[
+        Union[
+            Literal['auto'],
+            Annotated[tuple[conint(gt=0), ...], MinLen(1)],
+        ]] = 'auto'
+    return_type: Optional[Literal['zarr', 'nxs']] = 'zarr'
+
+    def process(self, data):
+        """Create and return an output container for the map described
+        by this processor's configuration.
+
+        Builds the hierarchical tree for the
+        :class:`~CHAP.common.models.map.MapConfig` and writes it to
+        either a ``.zarr`` store or a NeXus file depending on
+        :attr:`return_type`.
+
+        :param data: Unused; present for pipeline interface
+            compatibility.
+        :returns: The newly created output container.
+        :rtype: zarr.Group or nexusformat.nexus.NXentry
+        """
+        from CHAP.saxswaxs.utils import (
+            dict_to_zarr, dict_to_nexus
+        )
+        func = dict_to_zarr if self.return_type == 'zarr' else dict_to_nexus
+        r = func(
+            self.map_config.tree(
+                self.dataset_shape, self.dataset_maxshape, self.dataset_chunks,
+                nxlinks=None,
+                detector_config=self.detector_config
+            ),
+            logger=self.logger,
+        )
+        return r
 
 
 class SpecScanToMapConfigProcessor(Processor):
