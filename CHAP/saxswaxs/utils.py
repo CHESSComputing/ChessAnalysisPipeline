@@ -112,25 +112,23 @@ def dict_to_zarr(tree, logger=None):
         # Create children (groups or datasets)
         if 'children' in node:
             for name, child in node['children'].items():
-                if 'data' in child:
+                if 'data' in child or 'shape' in child or 'dtype' in child:
                     # It's a dataset with values specified
                     if logger is not None:
                         logger.debug(f'Adding dset: {name}')
-                    #parent.create_array(name, data=child['data'])
-                    parent[name] = child['data']
-                    # Set dataset attributes
-                    if 'attributes' in child:
-                        for key, value in child['attributes'].items():
-                            parent[name].attrs[key] = value
-                elif 'shape' in child or 'dtype' in child:
-                    # It's a dataset, but no values specified
-                    if logger is not None:
-                        logger.debug(f'Adding dset: {name}')
+                    if 'data' in child:
+                        if isinstance(child['data'], str):
+                            child['data'] = np.array(
+                                child['data'], dtype=child.get('dtype')
+                            )
+                        if 'dtype' in child:
+                            del child['dtype']
+                    if 'maxshape' in child:
+                        if 'attributes' not in child:
+                            child['attributes'] = {}
+                        child['attributes']['maxshape'] = child['maxshape']
+                        del child['maxshape']
                     parent.create_array(name, **child)
-                    # Set dataset attributes
-                    if 'attributes' in child:
-                        for key, value in child['attributes'].items():
-                            parent[name].attrs[key] = value
                 else:
                     # It's a group
                     group = parent.create_group(name)
