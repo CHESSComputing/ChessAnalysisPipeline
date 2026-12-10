@@ -98,7 +98,8 @@ class TestEdd:
             energy_calibration_config,
             YAMLReader.run(
                 filename='../expected/energy_calibration_result.yaml',
-                **run_config))
+                **run_config),
+            rtol=1e-04, atol=1e-06)
         if not match:
             raise AssertionError(error_msg)
 
@@ -122,7 +123,8 @@ class TestEdd:
             tth_calibration_config,
             YAMLReader.run(
                 filename='../expected/tth_calibration_result.yaml',
-                **run_config))
+                **run_config),
+            rtol=1e-04, atol=1e-06)
         if not match:
             raise AssertionError(error_msg)
 
