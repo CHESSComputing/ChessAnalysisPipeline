@@ -8,7 +8,7 @@ import numpy as np
 
 def nxs_match(
         nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=True,
-        skip_fields=None):
+        skip_attrs=None, skip_fields=None):
     """Return true if the two NeXus style
     `NXobject <https://manual.nexusformat.org/classes/base_classes/NXobject.html#index-0>`__
     objects "match" -- they must be exactly identical or within the
@@ -28,6 +28,9 @@ def nxs_match(
     :param equal_nan: If True, NaNs will compare as equal in
         :class:`~CHAP.utiles.comparators`, defaults to `True`.
     :type equal_nan: bool, optional
+    :param skip_attrs: Any attributes in addition to the default ones
+        that have to be skipped when comparing the NeXus objects.
+    :type skip_attrs: set['str'], optional
     :param skip_fields: Any fields in addition to the default ones that
         have to be skipped when comparing the NeXus objects.
     :type skip_fields: set['str'], optional
@@ -50,7 +53,7 @@ def nxs_match(
 
     def _filtered_attrs(obj):
         return {k: v for k, v in obj.attrs.items()
-                if k not in _SKIP_ATTRS}
+                if k not in _ALL_SKIP_ATTRS}
 
     def _match(a, b):
         from nexusformat.nexus import (
@@ -117,6 +120,10 @@ def nxs_match(
             for k in a_keys:
                 _match(a[k], b[k])
 
+    if skip_attrs is None:
+        _ALL_SKIP_ATTRS = _SKIP_ATTRS
+    else:
+       _ALL_SKIP_ATTRS =  _SKIP_ATTRS | skip_attrs
     if skip_fields is None:
         _ALL_SKIP_FIELDS = _SKIP_FIELDS
     else:
