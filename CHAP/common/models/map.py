@@ -963,7 +963,7 @@ def get_spec_epoch(spec_file, scan_number):
             'No headers containing epoch preceding scan '
             f'{scan_number} in {spec_file}'
         )
-    return spec_epoch
+    return np.asarray(spec_epoch)
 
 def get_expression_value(
         spec_scans, scan_number, scan_step_index, expression,
