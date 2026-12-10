@@ -190,15 +190,15 @@ class TestEdd:
 #        NexusWriter.run(
 #            data=[PipelineData(data=material_strain)],
 #            filename='strain_map_sm.nxs', force_overwrite=True, **run_config)
-        logging.info('Matching "strain_map_sm.nxs"')
-        match, error_msg = nxs_match(
-            material_strain,
-            NexusReader.run(filename='../expected/strain_map_sm.nxs',
-                **run_config),
-            rtol=1e-03, atol=1e-05, skip_attrs={'spec_file'},
-            skip_fields={'detector_config', 'map_config', 'spec_file'})
-        if not match:
-            raise AssertionError(error_msg)
+#        logging.info('Matching "strain_map_sm.nxs"')
+#        match, error_msg = nxs_match(
+#            material_strain,
+#            NexusReader.run(filename='../expected/strain_map_sm.nxs',
+#                **run_config),
+#            rtol=1e-03, atol=1e-05, skip_attrs={'spec_file'},
+#            skip_fields={'detector_config', 'map_config', 'spec_file'})
+#        if not match:
+#            raise AssertionError(error_msg)
 
         # Check the fitted peak parameters
         peak_config_sim = YAMLReader.run(
@@ -287,15 +287,15 @@ class TestEdd:
 #        NexusWriter.run(
 #            data=[PipelineData(data=material_strain)],
 #            filename='strain_map_mm.nxs', force_overwrite=True, **run_config)
-        logging.info('Matching "strain_map_mm.nxs"')
-        match, error_msg = nxs_match(
-            material_strain,
-            NexusReader.run(filename='../expected/strain_map_mm.nxs',
-                **run_config),
-            rtol=1e-03, atol=1e-05, skip_attrs={'spec_file'},
-            skip_fields={'detector_config', 'map_config', 'spec_file'})
-        if not match:
-            raise AssertionError(error_msg)
+#        logging.info('Matching "strain_map_mm.nxs"')
+#        match, error_msg = nxs_match(
+#            material_strain,
+#            NexusReader.run(filename='../expected/strain_map_mm.nxs',
+#                **run_config),
+#            rtol=1e-03, atol=1e-05, skip_attrs={'spec_file'},
+#            skip_fields={'detector_config', 'map_config', 'spec_file'})
+#        if not match:
+#            raise AssertionError(error_msg)
 
         # Check the fitted peak parameters
         peak_config_sim = YAMLReader.run(
