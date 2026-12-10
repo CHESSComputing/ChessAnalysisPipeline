@@ -152,6 +152,11 @@ class Detector(CHAPBaseModel):
             dataset specification.
         :rtype: dict
         """
+        if self.shape is None:
+            raise ValueError(
+                'Detector.tree() requires shape to be set; '
+                'shape is None for detector id '
+                f'"{self.get_id()}"')
         return {
             'attributes': {
                 'NX_class': 'NXfield',
