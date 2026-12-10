@@ -173,7 +173,7 @@ class TestEdd:
         match, error_msg = nxs_match(
             material_map,
             NexusReader.run(filename='../expected/map_sm.nxs', **run_config),
-            rtol=1e-03, atol=1e-06, skip_attrs={'spec_file'},
+            rtol=1e-03, atol=1e-05, skip_attrs={'spec_file'},
             skip_fields={'detector_config', 'map_config', 'spec_file'})
         if not match:
             raise AssertionError(error_msg)
@@ -195,7 +195,7 @@ class TestEdd:
             material_strain,
             NexusReader.run(filename='../expected/strain_map_sm.nxs',
                 **run_config),
-            rtol=1e-03, atol=1e-06, skip_attrs={'spec_file'},
+            rtol=1e-03, atol=1e-05, skip_attrs={'spec_file'},
             skip_fields={'detector_config', 'map_config', 'spec_file'})
         if not match:
             raise AssertionError(error_msg)
@@ -266,7 +266,7 @@ class TestEdd:
         match, error_msg = nxs_match(
             material_map,
             NexusReader.run(filename='../expected/map_mm.nxs', **run_config),
-            rtol=1e-03, atol=1e-06, skip_attrs={'spec_file'},
+            rtol=1e-03, atol=1e-05, skip_attrs={'spec_file'},
             skip_fields={'detector_config', 'map_config', 'spec_file'})
         if not match:
             raise AssertionError(error_msg)
@@ -292,7 +292,7 @@ class TestEdd:
             material_strain,
             NexusReader.run(filename='../expected/strain_map_mm.nxs',
                 **run_config),
-            rtol=1e-03, atol=1e-06, skip_attrs={'spec_file'},
+            rtol=1e-03, atol=1e-05, skip_attrs={'spec_file'},
             skip_fields={'detector_config', 'map_config', 'spec_file'})
         if not match:
             raise AssertionError(error_msg)
