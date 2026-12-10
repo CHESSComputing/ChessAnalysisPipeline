@@ -718,7 +718,8 @@ class PointByPointScanData(CHAPBaseModel):
             val = get_spec_epoch(spec_scans.spec_file, scan_number)
         elif self.data_type == 'smb_par':
             val = get_smb_par_value(
-                spec_scans.spec_file, scan_number, self.name)
+                spec_scans.spec_file, scan_number, self.name,
+                par_file=spec_scans.par_file)
         elif self.data_type == 'expression':
             if scalar_data is None:
                 scalar_data = []
@@ -883,8 +884,8 @@ def get_spec_counter_value(
     return counter_value
 
 @cache
-def get_smb_par_value(spec_file, scan_number, par_name):
-    """Return the value recorded for a specific scan in SMB-tyle par
+def get_smb_par_value(spec_file, scan_number, par_name, par_file=None):
+    """Return the value recorded for a specific scan in SMB-style par
     file.
 
     :param spec_file: Location of a SPEC file in which the requested
@@ -895,10 +896,13 @@ def get_smb_par_value(spec_file, scan_number, par_name):
     :type scan_number: int
     :param par_name: Name of the column in the par file.
     :type par_name: str
+    :param par_file: Path to a non-default SMB-style par file.  When
+        ``None`` the ScanParser uses its own auto-detection logic.
+    :type par_file: str, optional
     :return: Par file value for the scan requested.
     :rtype: numpy.ndarray
     """
-    scanparser = get_scanparser(spec_file, scan_number)
+    scanparser = get_scanparser(spec_file, scan_number, par_file=par_file)
     return np.asarray(scanparser.pars[par_name])
 
 @cache
