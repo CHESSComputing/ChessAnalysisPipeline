@@ -461,7 +461,12 @@ def get_scanparser(spec_file, scan_number, par_file=None):
         return None
     if par_file is None:
         return ScanParser(spec_file, scan_number)
-    return ScanParser(spec_file, scan_number, par_file=par_file)
+    try:
+        return ScanParser(spec_file, scan_number, par_file=par_file)
+    except TypeError:
+        # This ScanParser subclass does not accept a par_file argument;
+        # it auto-detects the par file from the spec file path instead.
+        return ScanParser(spec_file, scan_number)
 
 
 @lru_cache(maxsize=10)
