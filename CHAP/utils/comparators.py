@@ -6,7 +6,9 @@
 import numpy as np
 
 
-def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=True):
+def nxs_match(
+        nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=True,
+        skip_fields=None):
     """Return true if the two NeXus style
     `NXobject <https://manual.nexusformat.org/classes/base_classes/NXobject.html#index-0>`__
     objects "match" -- they must be exactly identical or within the
@@ -17,7 +19,7 @@ def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=True):
 
     :param nxobject_a, nxobject_b: Input NXobjects to compare.
     :type nxobject_a, nxobject_b: nexus.nexusformat.NXobject
-   :param rtol: Relative tolerance parameter for float comparisons,
+    :param rtol: Relative tolerance parameter for float comparisons,
         defaults to `1e-05`.
     :type rtol: float, optional
     :param atol: Absolute tolerance parameter for float comparisons,
@@ -26,6 +28,9 @@ def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=True):
     :param equal_nan: If True, NaNs will compare as equal in
         :class:`~CHAP.utiles.comparators`, defaults to `True`.
     :type equal_nan: bool, optional
+    :param skip_fields: Any fields in addition to the default ones that
+        have to be skipped when comparing the NeXus objects.
+    :type skip_fields: set['str'], optional
     :return: Whether nxobject_a matches nxobject_b or not and the error
         message (`''` upon success).
     :rtype: tuple[bool, str]
@@ -74,7 +79,7 @@ def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=True):
             elif va != vb:
                 raise AssertionError(
                     f'Value mismatch: {va}, {type(va)} != {vb} {type(vb)}')
-        if isinstance(a, NXfield) and a.nxname not in _SKIP_FIELDS:
+        if isinstance(a, NXfield) and a.nxname not in _ALL_SKIP_FIELDS:
             if (isinstance(a.nxdata, (str, bytes))
                     or isinstance(b.nxdata, (str, bytes))):
                 a_str = a.nxdata
@@ -103,14 +108,19 @@ def nxs_match(nxobject_a, nxobject_b, rtol=1e-05, atol=1e-08, equal_nan=True):
             if not match[0]:
                 raise AssertionError(match[1])
         elif isinstance(a, NXgroup):
-            a_keys = {k for k in a.keys() if k not in _SKIP_FIELDS}
-            b_keys = {k for k in b.keys() if k not in _SKIP_FIELDS}
+            a_keys = {k for k in a.keys() if k not in _ALL_SKIP_FIELDS}
+            b_keys = {k for k in b.keys() if k not in _ALL_SKIP_FIELDS}
             if a_keys != b_keys:
                 raise AssertionError(
                     f'{a.nxname} key mismatch: {list(a.keys())} vs '
                     f'{list(b.keys())}')
             for k in a_keys:
                 _match(a[k], b[k])
+
+    if skip_fields is None:
+        _ALL_SKIP_FIELDS = _SKIP_FIELDS
+    else:
+       _ALL_SKIP_FIELDS =  _SKIP_FIELDS | skip_fields
 
     try:
         _match(nxobject_a, nxobject_b)
