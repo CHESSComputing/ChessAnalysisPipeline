@@ -1047,6 +1047,11 @@ class EddSimConfig(CHAPBaseModel):
         Lorentzian components for pseudo-Voigt peaks (ignored for
         `peak_models` other than `pvoigt`), defaults to `0.5`.
     :vartype pvoigt_fraction: float, optional
+    :ivar rel_height_cutoff: Relative peak height cutoff for
+        Bragg peaks to be included in the spectra (any peak with a
+        height smaller than `rel_height_cutoff` times the maximum
+        height of all Bragg peaks gets removed from a spectrum).
+    :vartype rel_height_cutoff: float, optional
     :ivar sample_name: Sample name, defaults to `'calibration_sim'`.
     :vartype sample_name: str
     :ivar sample_type: Type of spectra purpose, defaults to
@@ -1109,6 +1114,8 @@ class EddSimConfig(CHAPBaseModel):
         Literal['gaussian', 'lorentzian', 'pvoigt']] = 'gaussian'
     peak_position_range: Optional[confloat(ge=0, allow_inf_nan=False)] = 0.0
     pvoigt_fraction: Optional[confloat(ge=0, le=1, allow_inf_nan=False)] = 0.5
+    rel_height_cutoff: Optional[
+        confloat(ge=0, le=1, allow_inf_nan=False)] = None
     sample_name: Optional[
         constr(strip_whitespace=True, min_length=1)] = 'ceria'
     sample_type: Literal['calibration', 'strainanalysis'] = 'calibration'

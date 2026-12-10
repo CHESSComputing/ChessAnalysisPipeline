@@ -1626,7 +1626,7 @@ class MCAEnergyCalibrationProcessor(_BaseEddProcessor):
                 prominence=0.05*y.max(), width=min_width)
             #available_peak_indices = list(peaks[0])
             available_peak_indices = [low + i for i in peaks[0]]
-            max_peak_index = np.asarray(peaks[1]["peak_heights"]).argmax()
+            max_peak_index = np.asarray(peaks[1]['peak_heights']).argmax()
             ratio = (available_peak_indices[max_peak_index]
                      / input_indices[input_max_peak_index])
             peak_indices = [-1]*num_peak
@@ -1990,7 +1990,7 @@ class MCATthCalibrationProcessor(_BaseEddProcessor):
             material_names = [material_names[i] for i in detector.hkl_indices]
             e_bragg = get_peak_locations(ds, tth)
             self._peak_fit_info.append({
-                'hkls': ["".join(map(str, hkl)) for hkl in hkls],
+                'hkls': ['_'.join(map(str, hkl)) for hkl in hkls],
                 'materials': material_names,
                 'nominal_peak_centers': e_bragg.tolist()})
 
@@ -2829,7 +2829,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                     self.logger.warning(
                         f'Skipping detector {detector_id} (Illegal data shape '
                         f'{raw_detector_data.shape})')
-                elif raw_detector_data.size == 0 and self.setup:
+                elif not raw_detector_data.size and self.setup:
                     # 0-scan map: no spectra yet, include for setup
                     for k, v in nxdata[detector_id].attrs.items():
                         detector.attrs[k] = v.nxdata
@@ -2900,7 +2900,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
         # Populate _peak_fit_info when there are no spectra (0-scan setup)
         no_raw_data = (
             bool(self._nxdata_detectors)
-            and self._nxdata_detectors[0].nxsignal.shape[0] == 0)
+            and not self._nxdata_detectors[0].nxsignal.shape[0])
         if no_raw_data:
             self._populate_peak_fit_info()
 
@@ -2963,7 +2963,6 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
         """
         # Third party modules
         # pylint: disable=no-name-in-module
-        from json import dumps
         from nexusformat.nexus import (
             NXdata,
             NXfield,
@@ -2983,10 +2982,10 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                 nxcollection[hkl_name] = NXparameters()
                 nxparameter = nxcollection[hkl_name]
                 # Create initial centers field
-                nxparameter.center_initial_guess = NXdata()
-                self._linkdims(
-                    nxparameter.center_initial_guess, det_nxdata,
-                    skip_field_dims=['energy'])
+#                nxparameter.center_initial_guess = NXdata()
+#                self._linkdims(
+#                    nxparameter.center_initial_guess, det_nxdata,
+#                    skip_field_dims=['energy'])
                 # Report HKL peak amplitudes
                 nxparameter.amplitudes = NXdata()
                 self._linkdims(
@@ -3079,7 +3078,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
             peak_locations = get_peak_locations(
                 ds_fit, detector.tth_calibrated)
             self._peak_fit_info.append({
-                'hkls': [''.join(map(str, hkl)) for hkl in hkls_fit],
+                'hkls': ['_'.join(map(str, hkl)) for hkl in hkls_fit],
                 'materials': material_names_fit,
                 'nominal_peak_centers': peak_locations.tolist(),
                 'peak_models': detector.peak_models,
@@ -3238,10 +3237,8 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                 'StrainAnalysis Configuration, or re-run the pipeline with '
                 'the --interactive flag.')
 
-        nxprocess.calibration_config = \
-            calibration_config.model_dump_json()
-        nxprocess.strain_analysis_config = \
-            self.config.model_dump_json()
+        nxprocess.calibration_config = calibration_config.model_dump_json()
+        nxprocess.strain_analysis_config = self.config.model_dump_json()
 
         if not self._peak_fit_info:
             # FIX this is a temporary fix to be able to run update
@@ -3250,9 +3247,13 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
             self.logger.warning('Missing peak_fit_info')
 
         # Loop over the detectors to fill in the nxprocess
+        detector_ids = []
         for energies, mask, nxdata, detector, peak_fit_info in zip(
                 self._energies, self._masks, self._nxdata_detectors,
                 self.detector_config.detectors, self._peak_fit_info):
+
+            detector_id = detector.get_id()
+            detector_ids.append(detector_id)
 
             # Get the current data object
             data = nxdata.nxsignal
@@ -3262,15 +3263,15 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
             self.logger.debug(
                 f'Setting up NXdetector group for {detector.get_id()}')
             nxdetector = NXdetector()
-            nxprocess[detector.get_id()] = nxdetector
+            nxprocess[detector_id] = nxdetector
             nxdetector.detector_config = detector.model_dump_json()
-            nxdetector.local_name = detector.get_id()
+            nxdetector.local_name = detector_id
             nxdetector.peak_fit_info = dumps(peak_fit_info)
             nxdetector.data = nxcopy(nxdata, exclude_nxpaths='detector_data')
 
             # Setup the NXdata object under NXdetector
             self.logger.debug(
-                f'Setting up NXdata group for {detector.get_id()}')
+                f'Setting up NXdata group for {detector_id}')
             det_nxdata = nxdetector.data
             if 'axes' in det_nxdata.attrs:
                 if isinstance(det_nxdata.attrs['axes'], str):
@@ -3313,8 +3314,8 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
             # Get the HKLs and lattice spacings that will be used for
             # fitting
             hkls_fit = np.asarray([hkls[i] for i in detector.hkl_indices])
-            material_names_fit = np.asarray(
-                [material_names[i] for i in detector.hkl_indices])
+            material_names_fit = [
+                material_names[i] for i in detector.hkl_indices]
 
             # Setup the NXdata object under NXdetector for the
             # detector wide peak fitting results
@@ -3398,6 +3399,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
             # Add the strain fields
             det_nxdata.tth.nxdata = detector.get_tth_map((num_points,))
 
+        nxprocess.detector_ids = detector_ids
 
     def _linkdims(
             self, nxgroup, nxdata_source, *, add_field_dims=None,
@@ -3491,7 +3493,8 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
             strains = np.log(nominal_centers / centers)
             component_strains = {}
             masked_strains = np.where(amplitudes_vary, strains, np.nan)
-            if isinstance(material_names, (tuple, list, np.ndarray)):
+            if isinstance(material_names, (tuple, list)):
+                material_names = np.asarray(material_names)
                 for m in set(material_names):
                     component_strain = masked_strains[(material_names == m)]
                     component_strains[m] = {
@@ -3601,9 +3604,9 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
             return best_fits_masked
 
         def _store_peak_fit_results(
-            results, fit_results, hkls, material_names, use_peaks, det_id,
-            component_strains=None, component_peak_indices=None,
-            fit_type='unconstrained'):
+                results, fit_results, hkls, material_names, use_peaks, det_id,
+                component_strains=None, component_peak_indices=None,
+                fit_type='unconstrained'):
             if fit_type == 'uniform':
                 for name, strain in fit_results['strain'].items():
                     path = f'{det_id}/{name}/uniform/strains'
@@ -3618,8 +3621,9 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                         f'{path}/means': strain['mean'],
                         f'{path}/stdevs': strain['stdev'],
                     })
+            material_names_used = np.asarray(material_names)[use_peaks]
             for j, (hkl, material_name) in enumerate(zip(
-                    hkls[use_peaks], material_names[use_peaks])):
+                    hkls[use_peaks], material_names_used.tolist())):
                 hkl_name = '_'.join(str(hkl)[1:-1].split(' '))
                 path = f'{det_id}/{material_name}/{fit_type}/{hkl_name}'
                 if component_peak_indices is None:
@@ -3716,22 +3720,22 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
             # and peak locations
             hkls = np.asarray([hkls[i] for i in detector.hkl_indices])
             ds = np.asarray([ds[i] for i in detector.hkl_indices])
-            material_names = np.asarray(
-                [material_names[i] for i in detector.hkl_indices])
+            material_names = [
+                material_names[i] for i in detector.hkl_indices]
             peak_locations = get_peak_locations(
                 ds, detector.tth_calibrated)
 
             # Get the peaks to use in the fit
             use_peaks = _get_use_peaks(energies, mean_data, peak_locations)
             self._peak_fit_info.append({
-                'hkls': ["".join(map(str, hkl)) for hkl in hkls],
-                'materials': material_names.tolist(),
+                'hkls': ['_'.join(map(str, hkl)) for hkl in hkls],
+                'materials': material_names,
                 'nominal_peak_centers': peak_locations.tolist(),
                 'peak_models': detector.peak_models,
                 'use_peaks': use_peaks.tolist()})
             hkls_used = hkls[use_peaks]
             ds_used = ds[use_peaks]
-            material_names_used = material_names[use_peaks]
+            material_names_used = np.asarray(material_names)[use_peaks]
             peak_locations_used = peak_locations[use_peaks]
             num_peak_used = peak_locations_used.size
 
@@ -3815,7 +3819,7 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                 for i in range(num_peak_used)])
             strains, component_strains = _get_component_strains(
                 centers, peak_locations_used[:,None], amplitudes_vary,
-                material_names_used)
+                material_names_used.tolist())
 
             # Insert the peaks omitted from the fit due to
             # find_peak_cutoff
@@ -3853,8 +3857,9 @@ class StrainAnalysisProcessor(_BaseStrainProcessor):
                 raise RuntimeError('self.json_results needs testing')
                 # Include placeholder values for unused peaks in results
                 placeholder = np.full(num_points, np.nan)
+                material_names_unused = np.asarray(material_names)[~use_peaks]
                 for j, (hkl, material_name) in enumerate(zip(
-                        hkls[~use_peaks], material_names[~use_peaks])):
+                        hkls[~use_peaks], material_names_unused)):
                     hkl_name = '_'.join(str(hkl)[1:-1].split(' '))
                     fitparams = ('amplitudes', 'centers', 'sigmas', 'strains')
                     if detector.peak_models == 'pvoigt':
@@ -3935,9 +3940,9 @@ class EddSimProcessor(Processor):
         """
         # System modules
         from datetime import datetime
+        import random
 
         # Third party modules
-        from asteval import Interpreter
         from nexusformat.nexus import (
             NXdata,
             NXdetector,
@@ -3948,15 +3953,13 @@ class EddSimProcessor(Processor):
             NXroot,
             NXsubentry,
         )
-
-        import random
+        from json import dumps
 
         # Local modules
         from CHAP.edd.utils import (
             get_peak_locations,
             get_unique_hkls_ds_amps,
         )
-        from CHAP.utils.fit import fwhm_factor
         from CHAP.utils.models import PEAK_LIKE_MODELS
 
         def ran_uni():
@@ -3986,16 +3989,21 @@ class EddSimProcessor(Processor):
         spec_file.append('')
 
         # Create the Bragg peak locations and amplitudes
-        _, ds, amps, _ = get_unique_hkls_ds_amps(
+        hkls, ds, amps, material_names = get_unique_hkls_ds_amps(
             self.config.materials)
         peak_locations = get_peak_locations(ds, self.config.tth)
 
         # Create and add the detector data and SPEC file scan info
-        ast = Interpreter()
-        ast(f'fwhm = {self.config.fwhm}')
-        peak_sigma = ast(fwhm_factor[self.config.peak_models])
-        ast(f'fwhm = {self.config.fwhm_xrf}')
-        peak_sigma_xrf = ast(fwhm_factor[self.config.peak_models])
+        if self.config.peak_models == 'gaussian':
+            sigma_factor = 2*np.sqrt(2*np.log(2))
+            fwhm_factor = 1 / sigma_factor
+            height_factor = 0.5*np.sqrt(np.pi/np.log(2))
+            amplitude_factor = 1 / (np.sqrt(2*np.pi))
+        else:
+            raise NotImplementedError(
+                f'Peak model {self.config.peak_models} not yet implemented')
+        peak_sigma = float(fwhm_factor*self.config.fwhm)
+        peak_sigma_xrf = float(fwhm_factor*self.config.fwhm_xrf)
         parameters = [{'name': 'amplitude', 'value': 1}]
         if self.config.peak_models == 'pvoigt':
             parameters['fraction'] = self.config.pvoigt_fraction
@@ -4007,11 +4015,19 @@ class EddSimProcessor(Processor):
             self.config.energy_calibration_coeffs_range)
         channel_bins = np.array(range(self.config.num_bins))
         nxentry = NXentry()
+        rel_height_cutoff = self.config.rel_height_cutoff
+        sim_config = {
+            'peak_models': self.config.peak_models,
+            'scan_numbers': self.config.scan_numbers,
+            'detectors': {detector.get_id():{
+                              material:{} for material in set(material_names)}
+                          for detector in self.detector_config.detectors},
+        }
         num_scan = len(self.config.scan_numbers)
         for n_scan, scan_number in enumerate(self.config.scan_numbers):
             # Create the detector data
             spectra = []
-            for _ in self.detector_config.detectors:
+            for detector in self.detector_config.detectors:
                 energies = (
                     ((a + a_range*ran_uni())*channel_bins +
                      b + b_range*ran_uni())*channel_bins +
@@ -4027,14 +4043,43 @@ class EddSimProcessor(Processor):
                 spectrum_xrf = np.zeros(
                     (self.config.num_bins), dtype=np.float64)
                 if self.config.sample_type == 'calibration':
-                    for e_xrf, amp in zip(self.config.peak_energies_xrf,
-                            self.config.peak_amplitudes_xrf):
+                    if len(set(material_names)) != 1:
+                        raise NotImplementedError(
+                            'Multiple materials for a calibration simulation '
+                            'not yet implemented')
+                    peak_info = sim_config['detectors'][detector.get_id()]\
+                        [material_names[0]]
+                    num_peak = len(self.config.peak_energies_xrf)
+                    assert num_peak == len(self.config.peak_amplitudes_xrf)
+                    peak_names = []
+                    centers = []
+                    heights = []
+                    sigmas = []
+                    for n, (e_xrf, amp) in enumerate(zip(
+                            self.config.peak_energies_xrf,
+                            self.config.peak_amplitudes_xrf)):
                         if e_xrf > self.config.max_energy_kev:
                             continue
+                        peak_name = f'xrf_peak_{n}'
+                        if peak_name not in peak_info:
+                            peak_info[peak_name] = {
+                                'amplitudes': [], 'centers': [], 'sigmas': []}
+                        peak_info[peak_name]['centers'].append(e_xrf)
+                        peak_names.append(peak_name)
+                        heights.append(amplitude_factor*amp/peak_sigma_xrf)
+                        sigmas.append(peak_sigma_xrf)
+                        peak_info[peak_name]['sigmas'].append(peak_sigma_xrf)
                         spectrum_xrf += peak_model.eval(
                             energies, amplitude=amp, sigma=peak_sigma_xrf,
                             center=e_xrf)
-                    spectrum_xrf *= 0.5/spectrum_xrf.max()
+                    norm = 0.5*self.config.intensity_norm/spectrum_xrf.max()
+                    spectrum_xrf *= norm
+                    fwhms = sigma_factor*np.asarray(sigmas)
+                    heights = norm*np.asarray(heights)
+                    for peak_name, height, fwhm in zip(
+                            peak_names, heights, fwhms):
+                        peak_info[peak_name]['amplitudes'].append(float(
+                            height_factor*height*fwhm))
                 # Add Bragg peaks
                 strain = (n_scan/max(1, num_scan-1)) * (
                     self.config.strain+self.config.strain_range*ran_uni())
@@ -4046,20 +4091,54 @@ class EddSimProcessor(Processor):
                 scale_factor = \
                     1.5 + (sqrt_delta-qq)**(1/3) - (sqrt_delta+qq)**(1/3)
                 spectrum = np.zeros((self.config.num_bins), dtype=np.float64)
-                for e_bragg, amp in zip(peak_locations, amps):
+                peak_names = []
+                centers = []
+                heights = []
+                sigmas = []
+                amp_max = amps.max()
+                peak_info = sim_config['detectors'][detector.get_id()]
+                for e_bragg, amp, hkl, material_name in zip(
+                        peak_locations, amps, hkls, material_names):
+                    if (rel_height_cutoff is not None
+                            and amp < rel_height_cutoff*amp_max):
+                        continue
                     center = scale_factor*(
                         e_bragg + self.config.peak_position_range*ran_uni())
                     if center < 0 or center > self.config.max_energy_kev:
                         continue
-                    sigma = np.sqrt(peak_sigma**2 +
-                                    self.config.fano*self.config.eps*center)
+                    if material_name not in peak_info:
+                        peak_info[material_name] = {}
+                    peak_name = '_'.join(str(v) for v in hkl)
+                    if peak_name not in peak_info[material_name]:
+                       peak_info[material_name][peak_name] = {
+                          'amplitudes': [], 'centers': [], 'sigmas': []}
+                    peak_names.append((material_name, peak_name))
+                    centers.append(center)
+                    peak_info[material_name][peak_name]['centers'].append(
+                        float(center))
+                    sigma = np.sqrt(
+                        peak_sigma**2+self.config.fano*self.config.eps*center)
+                    heights.append(amplitude_factor*amp/sigma)
+                    sigmas.append(sigma)
+                    peak_info[material_name][peak_name]['sigmas'].append(
+                        float(sigma))
                     spectrum += peak_model.eval(
                         energies, amplitude=amp, sigma=sigma, center=center)
                 spectrum *= np.sqrt(intensities)
-                spectrum *= 1/spectrum.max()
+                norm = self.config.intensity_norm/spectrum.max()
+                spectrum *= norm
+                peak_intensities = np.interp(centers, energies, intensities)
+                fwhms = sigma_factor*np.asarray(sigmas)
+                heights = [
+                    norm*height*np.sqrt(intensity)
+                    for height, intensity in zip(heights, peak_intensities)]
+                for (material_name, peak_name), height, fwhm in zip(
+                        peak_names, heights, fwhms):
+                    peak_info[material_name][peak_name]['amplitudes'].append(
+                        float(height_factor*height*fwhm))
                 spectra.append(
+                    spectrum + spectrum_xrf +
                     self.config.intensity_norm*(
-                        spectrum + spectrum_xrf +
                         5*self.config.spectrum_noise +
                         np.random.normal(
                             size=self.config.num_bins,
@@ -4089,7 +4168,7 @@ class EddSimProcessor(Processor):
             spec_file.append(f'#S {scan_number}  tseries 1 1.0 0')
             spec_file.append(
                 f'#D {datetime.now().strftime("%a %b %d %I:%M:%S %Y")}')
-            coords = "".join(
+            coords = ' '.join(
                 str(n_scan/max(1, num_scan-1)) for _ in independent_dimensions)
             spec_file.append(f'#P0 {coords}')
             spec_file.append('#N 1')
@@ -4102,6 +4181,13 @@ class EddSimProcessor(Processor):
         nxentry.spec.data = spec_file
         nxentry.spec.attrs['schema'] = 'txt'
         nxentry.spec.attrs['filename'] = spec_filename
+
+        # Add peak info to output
+        nxentry.sim_config = NXsubentry()
+        nxentry.sim_config.data = dumps(sim_config)
+        nxentry.sim_config.attrs['schema'] = 'yaml'
+        nxentry.sim_config.attrs['filename'] = os.path.join(
+            self.outputdir, f'{self.config.sample_name}/peak_config.yaml')
 
         return NXroot(entry=nxentry)
 

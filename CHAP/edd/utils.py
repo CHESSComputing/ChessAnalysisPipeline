@@ -86,7 +86,7 @@ def get_unique_hkls_ds_amps(
     amps_unique = amps[ds_index_unique]
     material_names_unique = np.asarray(material_names)[ds_index_unique]
 
-    return hkls_unique, ds_unique, amps_unique, material_names_unique
+    return hkls_unique, ds_unique, amps_unique, material_names_unique.tolist()
 
 
 def select_tth_initial_guess(x, y, hkls, ds, tth_initial_guess=5.0,

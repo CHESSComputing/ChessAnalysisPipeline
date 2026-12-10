@@ -6,6 +6,7 @@ import os
 import shutil
 
 # Third party modules
+from json import loads
 import pytest
 
 # Local modules
@@ -19,7 +20,11 @@ from CHAP.common.reader import (
     SpecReader,
     YAMLReader,
 )
-from CHAP.common.writer import FileTreeWriter
+from CHAP.common.writer import (
+    FileTreeWriter,
+#    NexusWriter,
+#    YAMLWriter,
+)
 from CHAP.edd.processor import *
 from CHAP.utils.comparators import (
     dict_or_listlike_match,
@@ -47,7 +52,9 @@ class TestEdd:
             'experiment_type': experiment_type,
             'independent_dimensions': map_config['independent_dimensions'],
             'peak_position_range': 0.0,
+            'rel_height_cutoff': 0.02,
             'sample_name': sample_name,
+            'scan_numbers': map_config['spec_scans'][0]['scan_numbers'],
             'spectrum_noise': 0.0,
             'station': station,
             'strain': 0.0,
@@ -78,6 +85,10 @@ class TestEdd:
                 'detectors': [{'id': 0}, {'id': 1}, {'id': 11}],
                 'mask_ranges': [[650, 850]]},
             remove=False, save_figures=False, **run_config)
+#        YAMLWriter.run(
+#            data=[PipelineData(data=energy_calibration_config)],
+#            filename='energy_calibration_result.yaml', force_overwrite=True,
+#            **run_config)
         data.append(PipelineData(
             name='MCAEnergyCalibrationProcessor',
             data=energy_calibration_config,
@@ -97,6 +108,10 @@ class TestEdd:
             config={'tth_initial_guess': calibration_sim_config['tth']},
             detector_config={'energy_mask_ranges': [[65, 175]]},
             save_figures=False, **run_config)
+#        YAMLWriter.run(
+#            data=[PipelineData(data=tth_calibration_config)],
+#            filename='tth_calibration_result.yaml', force_overwrite=True,
+#            **run_config)
         data.append(PipelineData(
             name='MCATthCalibrationProcessor', data=tth_calibration_config,
             schema='edd.models.MCATthCalibrationConfig'))
@@ -119,12 +134,14 @@ class TestEdd:
         sim_config = {
             'energy_calibration_coeffs_range': [0.0, 0.0, 0.0],
             'experiment_type': experiment_type,
+            'intensity_norm': 10000,
             'independent_dimensions': map_config['independent_dimensions'],
             'materials': [
                 {'material_name': 'idk', 'sgnum': 194,
                  'lattice_parameters': [2.9216732860334176, 4.660274622008106],
                 }],
             'peak_position_range': 0.0,
+            'rel_height_cutoff': 0.02,
             'sample_name': sample_name,
             'sample_type': 'strainanalysis',
             'scan_numbers': map_config['spec_scans'][0]['scan_numbers'],
@@ -146,6 +163,9 @@ class TestEdd:
             config=map_config,
             detector_config={'detectors': [{'id': 0}, {'id': 11}, {'id': 22}]},
             **run_config)
+#        NexusWriter.run(
+#            data=[PipelineData(data=material_map)], filename='map_sm.nxs',
+#            force_overwrite=True, **run_config)
         data.append(PipelineData(
             name='MapProcessor', data=material_map,
             schema='common.models.map.MapConfig'))
@@ -161,9 +181,13 @@ class TestEdd:
             data=data,
             config={
                 'materials': sim_config['materials'],
-                'num_proc': 1},
+                'num_proc': 1,
+                'rel_height_cutoff': sim_config['rel_height_cutoff']},
             detector_config={'energy_mask_ranges': [[90, 115]]},
             save_figures=False, **run_config)
+#        NexusWriter.run(
+#            data=[PipelineData(data=material_strain)],
+#            filename='strain_map_sm.nxs', force_overwrite=True, **run_config)
         logging.info('Matching "strain_map_sm.nxs"')
         match, error_msg = nxs_match(
             material_strain,
@@ -172,12 +196,41 @@ class TestEdd:
         if not match:
             raise AssertionError(error_msg)
 
+        # Check the fitted peak parameters
+        peak_config_sim = YAMLReader.run(
+            filename=f'../raw/{sample_name}/peak_config.yaml', **run_config)
+        nxprocess = material_strain[f'{map_config["title"]}_strainanalysis']
+        for detector_id in nxprocess.detector_ids:
+            nxdetector = nxprocess[detector_id]
+            peak_fit_info = loads(str(nxdetector['peak_fit_info']))
+            peak_info_sim = peak_config_sim['detectors'][detector_id]
+            assert (
+                peak_config_sim['peak_models'] == peak_fit_info['peak_models'])
+            included_peaks = nxdetector['data_unconstrained'].included_peaks.T
+            for material_name, hkl, included_peaks in zip(
+                    peak_fit_info['materials'] , peak_fit_info['hkls'],
+                    included_peaks):
+                values = nxdetector[
+                    f'{material_name}/unconstrained/{hkl}/amplitudes/values']
+                if all(included_peaks):
+                    vvalues = peak_info_sim[material_name][hkl]['amplitudes']
+                else:
+                    vvalues = np.zeros((values.size))
+                    logging.warning(
+                        f'Missing simulation peaks for {sample_name} detector '
+                        f'{detector_id}, {material_name}, {hkl}')
+                #RV use heights to validate?
+                np.testing.assert_allclose(
+                    values, vvalues, rtol=1.e-3,
+                    atol=1.e-4*sim_config['intensity_norm'], equal_nan=True)
+
         # Create simulated multi material data without any noise
         map_config = YAMLReader.run(filename='map_config_mm.yaml', **run_config)
         assert map_config['experiment_type'] == experiment_type
         assert map_config['station'] == station
         sample_name = map_config['sample']['name']
         sim_config.update({
+            'independent_dimensions': map_config['independent_dimensions'],
             'materials': [
                 {'material_name': 'Ag', 'sgnum': 225,
                  'lattice_parameters': 4.05},
@@ -185,6 +238,7 @@ class TestEdd:
                  'lattice_parameters': 3.64}],
             'num_scans': map_config['spec_scans'][0]['scan_numbers'],
             'sample_name': sample_name,
+            'scan_numbers': map_config['spec_scans'][0]['scan_numbers'],
         })
         material_sim = EddSimProcessor.run(
             config=sim_config, detector_config=detector_config,
@@ -198,6 +252,9 @@ class TestEdd:
             config=map_config,
             detector_config={'detectors': [{'id': 0}, {'id': 12}, {'id': 22}]},
             **run_config)
+#        NexusWriter.run(
+#            data=[PipelineData(data=material_map)], filename='map_mm.nxs',
+#            force_overwrite=True, **run_config)
         data.append(PipelineData(
             name='MapProcessor', data=material_map,
             schema='common.models.map.MapConfig'))
@@ -221,6 +278,9 @@ class TestEdd:
                 'num_proc': 1},
             detector_config={'energy_mask_ranges': [[92, 145]]},
             save_figures=False, **run_config)
+#        NexusWriter.run(
+#            data=[PipelineData(data=material_strain)],
+#            filename='strain_map_mm.nxs', force_overwrite=True, **run_config)
         logging.info('Matching "strain_map_mm.nxs"')
         match, error_msg = nxs_match(
             material_strain,
@@ -228,3 +288,31 @@ class TestEdd:
                 **run_config))
         if not match:
             raise AssertionError(error_msg)
+
+        # Check the fitted peak parameters
+        peak_config_sim = YAMLReader.run(
+            filename=f'../raw/{sample_name}/peak_config.yaml', **run_config)
+        nxprocess = material_strain[f'{map_config["title"]}_strainanalysis']
+        for detector_id in nxprocess.detector_ids:
+            nxdetector = nxprocess[detector_id]
+            peak_fit_info = loads(str(nxdetector['peak_fit_info']))
+            peak_info_sim = peak_config_sim['detectors'][detector_id]
+            assert (
+                peak_config_sim['peak_models'] == peak_fit_info['peak_models'])
+            included_peaks = nxdetector['data_unconstrained'].included_peaks.T
+            for material_name, hkl, included_peaks in zip(
+                    peak_fit_info['materials'] , peak_fit_info['hkls'],
+                    included_peaks):
+                values = nxdetector[
+                    f'{material_name}/unconstrained/{hkl}/amplitudes/values']
+                if all(included_peaks):
+                    vvalues = peak_info_sim[material_name][hkl]['amplitudes']
+                else:
+                    vvalues = np.zeros((values.size))
+                    logging.warning(
+                        f'Missing simulation peaks for {sample_name} detector '
+                        f'{detector_id}, {material_name}, {hkl}')
+                #RV use heights to validate?
+                np.testing.assert_allclose(
+                    values, vvalues, rtol=1.e-3,
+                    atol=1.e-4*sim_config['intensity_norm'], equal_nan=True)
