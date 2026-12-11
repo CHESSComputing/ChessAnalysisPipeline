@@ -1,0 +1,116 @@
+materials:
+- material_name: CeO2
+  lattice_parameters:
+  - 5.41153
+  - 5.41153
+  - 5.41153
+  - 1.5707963267948966
+  - 1.5707963267948966
+  - 1.5707963267948966
+  sgnum: 225
+  dmin: 0.35
+peak_energies:
+- 34.276
+- 34.717
+- 39.255
+- 40.231
+scan_step_indices: null
+max_energy_kev: 200.0
+max_peak_index: 1
+detectors:
+- mask_ranges:
+  - - 650
+    - 850
+  id: '0'
+  shape:
+  - 4096
+  attrs:
+    eta: 180.0
+    default_fields:
+      background:
+      - constant
+      baseline: null
+      baseline_type: mean
+      centers_range: 20
+      centers_range_fraction: 0.02
+      energy_mask_ranges: null
+      fwhm_min: 3
+      fwhm_max: 25
+      backgroundpeaks: null
+      tth_max: null
+      tth_tol: null
+      tth_calibrated: null
+      tth_initial_guess: null
+  processor_type: calibration
+  energy_calibration_coeffs:
+  - 0.0
+  - 0.05000017566583089
+  - -0.00011032995982560991
+  num_bins: 4096
+  peak_fit_results:
+    heights:
+    - 2741.4080589668974
+    - 4985.578224741525
+    - 1445.8609478380295
+    - 348.79333700351253
+    centers:
+    - 34.275996918072856
+    - 34.71699979559552
+    - 39.25501995958439
+    - 40.230983326718125
+    fwhm:
+    - 0.3499731150408396
+    - 0.34997952702155993
+    - 0.34979360762455447
+    - 0.34920288204258504
+    independent_dimension:
+      name: Energy
+      unit: '-'
+- mask_ranges:
+  - - 650
+    - 850
+  id: '11'
+  shape:
+  - 4096
+  attrs:
+    eta: 98.18181818181819
+    default_fields:
+      background:
+      - constant
+      baseline: null
+      baseline_type: mean
+      centers_range: 20
+      centers_range_fraction: 0.02
+      energy_mask_ranges: null
+      fwhm_min: 3
+      fwhm_max: 25
+      backgroundpeaks: null
+      tth_max: null
+      tth_tol: null
+      tth_calibrated: null
+      tth_initial_guess: null
+  processor_type: calibration
+  energy_calibration_coeffs:
+  - 0.0
+  - 0.05000017566583089
+  - -0.00011032995982560991
+  num_bins: 4096
+  peak_fit_results:
+    heights:
+    - 2741.4080589668974
+    - 4985.578224741525
+    - 1445.8609478380295
+    - 348.79333700351253
+    centers:
+    - 34.275996918072856
+    - 34.71699979559552
+    - 39.25501995958439
+    - 40.230983326718125
+    fwhm:
+    - 0.3499731150408396
+    - 0.34997952702155993
+    - 0.34979360762455447
+    - 0.34920288204258504
+    independent_dimension:
+      name: Energy
+      unit: '-'

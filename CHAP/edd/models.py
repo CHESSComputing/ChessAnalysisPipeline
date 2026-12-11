@@ -32,7 +32,10 @@ from typing_extensions import Annotated
 
 # Local modules
 from CHAP.models import CHAPBaseModel
-from CHAP.common.models.map import Detector
+from CHAP.common.models.map import (
+    Detector,
+    IndependentDimension,
+)
 from CHAP.utils.models import MultipeakModel
 #from CHAP.utils.parfile import ParFile
 
@@ -654,8 +657,8 @@ class DiffractionVolumeLengthConfig(FitConfig):
     :class:`~CHAP.edd.processor.DiffractionVolumeLengthProcessor`
     for an EDD setup using a steel-foil raster scan.
 
-    :ivar max_energy_kev: Maximum channel energy of the MCA in
-        keV, defaults to `200.0`.
+    :ivar max_energy_kev: Maximum channel energy of the MCA in keV,
+        defaults to `200.0`.
     :vartype max_energy_kev: float, optional
     :ivar measurement_mode: Placeholder for recording whether the
         measured DVL value was obtained through the automated
@@ -705,8 +708,10 @@ class MCACalibrationConfig(CHAPBaseModel):
         defaults to [`Ceria`].
     :vartype materials: list[MaterialConfig], optional
     :ivar peak_energies: Theoretical locations of the fluorescence
-        peaks in keV to use for calibrating the MCA channel energies.
-    :vartype peak_energies: list[float], optional for energy calibration
+        peaks in keV to use for calibrating the MCA channel energies,
+        (ignored for 2&theta calibration) defaults to
+        `[34.276, 34.717, 39.255, 40.231]` for `CeO2`.
+    :vartype peak_energies: list[float], optional.
     :ivar scan_step_indices: Optional scan step indices to use for the
         calibration. If not specified, the calibration will be
         performed on the average of all MCA spectra for the scan.
@@ -721,7 +726,7 @@ class MCACalibrationConfig(CHAPBaseModel):
         material_name='CeO2', lattice_parameters=5.41153, sgnum=225)]
     peak_energies: Optional[conlist(
         min_length=2, item_type=confloat(gt=0, allow_inf_nan=False))] = [
-            34.279, 34.720, 39.258, 40.233]
+            34.276, 34.717, 39.255, 40.231]
     scan_step_indices: Optional[
         conlist(min_length=1, item_type=conint(ge=0))] = None
 
@@ -752,8 +757,8 @@ class MCAEnergyCalibrationConfig(MCACalibrationConfig):
     """Configuration for the energy calibration processor
     :class:`~CHAP.edd.processor.MCAEnergyCalibrationProcessor`.
 
-    :ivar max_energy_kev: Maximum channel energy of the MCA in
-        keV, defaults to `200.0`.
+    :ivar max_energy_kev: Maximum channel energy of the MCA in keV,
+        defaults to `200.0`.
     :vartype max_energy_kev: float, optional
     :ivar max_peak_index: Index of the peak in `peak_energies`
         with the highest amplitude, defaults to `1` (the second peak)
@@ -762,7 +767,7 @@ class MCAEnergyCalibrationConfig(MCACalibrationConfig):
     """
 
     max_energy_kev: Optional[confloat(gt=0, allow_inf_nan=False)] = 200.0
-    max_peak_index: Optional[conint(ge=0)] = None
+    max_peak_index: Optional[conint(ge=0)] = 1
 
     @model_validator(mode='before')
     @classmethod
@@ -793,8 +798,7 @@ class MCAEnergyCalibrationConfig(MCACalibrationConfig):
         """
         if self.peak_energies is None:
             raise ValueError('peak_energies is required')
-        if (self.max_peak_index is not None
-                and not 0 <= self.max_peak_index < len(self.peak_energies)):
+        if not 0 <= self.max_peak_index < len(self.peak_energies):
             raise ValueError('max_peak_index out of bounds')
         return self
 
@@ -970,3 +974,213 @@ class StrainAnalysisConfig(MCACalibrationConfig):
 #            raise ValueError('Invalid input parameters, specify at least one '
 #                             'of "width", "stride" or "num"')
 #        return oversampling
+
+
+class EddSimConfig(CHAPBaseModel):
+    """Configuration for the EDD detector data simulator.
+
+    :ivar e_crit: Wiggle critical energy in keV, defaults to `30`.
+        CHESS at 6 GeV: permanent-magnet wiggler (`B`= `1.2-1.5` T):
+        `28-36` keV; superconducting / high-field wiggler
+        ('B'='2.1-3.0' T): `50-72` keV
+    :vartype e_crit: float, optional
+    :ivar e_low: Low energy cutoff in keV for the detector spectra,
+        defaults to `25`.
+    :vartype e_low: float, optional
+    :ivar e_be_low: Beryllium window low energy cutoff in keV (`3-8` keV),
+        defaults to `5`.
+    :vartype e_low: float, optional
+    :ivar energy_calibration_coeffs: Detector channel index to energy
+        polynomial conversion coefficients ([a, b, c] with
+        E_i = a*i^2 + b*i + c), defaults to [0, 0.05, 0].
+        Set to the respective values of the calibration sample
+        simulation for a strain analysis simulation. 
+    :vartype energy_calibration_coeffs:
+        list[float, float, float], optional
+    :ivar energy_calibration_coeffs_range: Detector channel index to
+        energy polynomial conversion coefficient ranges. Set to zero
+        for a strain analysis simulation. Coefficients are sampled
+        randomly from the range about their set values in
+        `energy_calibration_coeffs`, defaults to [0, 0, 0].
+    :vartype energy_calibration_coeffs_range:
+        list[float, float, float], optional
+    :ivar eps: in keV, defaults to `0.00296` (`HPGe` at 77K)
+    :vartype eps: float, optional
+    :ivar fano: defaults to `0.12` (`HPGe`: `~0.11-0.13`)
+    :vartype fano: float, optional
+    :ivar fwhm: Bragg peak's FWHM due to detector noise (keV),
+        defaults to `1`.
+    :vartype fwhm: float, optional
+    :ivar fwhm_xrf: Fluorescence peak's FWHM due to detector noise
+        (keV), defaults to `0.35` (a typical value for `HPGe`).
+    :vartype fwhm_xrf: float, optional
+    :ivar independent_dimensions: Data sources representing the raw
+        values of each independent dimension of the map.
+    :vartype independent_dimensions: list[PointByPointScanData]
+    :ivar intensity_norm: Incident beam normalization constant,
+        defaults to `10000`.
+    :vartype intensity_norm: float, optional
+    :ivar materials: Material configurations for the simulation,
+        defaults to [`Ceria`].
+    :vartype materials: list[MaterialConfig]
+    :ivar max_energy_kev: Maximum channel energy of the MCA in keV,
+        defaults to `200.0`.
+    :vartype max_energy_kev: float, optional
+    :ivar num_bins: Number of MCA channels, defaults to `4096`.
+    :vartype num_bins: int, optional
+    :ivar peak_amplitudes_xrf: Relative theoretical intensities of the
+        fluorescence peaks to use for creating calibration spectra,
+        defaults to `[55, 100, 29, 7]` for `CeO2`.
+    :vartype peak_amplitudes_xrf: list[float], optional
+    :ivar peak_energies_xrf: Theoretical locations of the fluorescence
+        peaks in keV to use for creating calibration spectra, defaults
+        to `[34.276, 34.717, 39.255, 40.231]` for `CeO2`.
+    :vartype peak_energies_xrf: list[float], optional
+    :ivar peak_models: Type of peaks, defaults to `'gaussian'`.
+    :vartype peak_models: Literal['gaussian', 'lorentzian', 'pvoigt'],
+        optional.
+    :ivar peak_position_range: Peak position range for the Bragg peaks
+        in keV. Peak positions are sampled randomly from the range
+        about their nominal values, defaults to `0`.
+    :vartype peak_position_range: float, optional
+    :ivar pvoigt_fraction: Relative weight of the Gaussian and
+        Lorentzian components for pseudo-Voigt peaks (ignored for
+        `peak_models` other than `pvoigt`), defaults to `0.5`.
+    :vartype pvoigt_fraction: float, optional
+    :ivar rel_height_cutoff: Relative peak height cutoff for
+        Bragg peaks to be included in the spectra (any peak with a
+        height smaller than `rel_height_cutoff` times the maximum
+        height of all Bragg peaks gets removed from a spectrum).
+    :vartype rel_height_cutoff: float, optional
+    :ivar sample_name: Sample name, defaults to `'calibration_sim'`.
+    :vartype sample_name: str
+    :ivar sample_type: Type of spectra purpose, defaults to
+        `'calibration'`.
+    :vartype sample_type: Literal['calibration', 'strainanalysis'],
+        optional
+    :ivar scan_numbers: Scan numbers to use.
+    :vartype scan_numbers: int or list[int] or str
+    :ivar seed: Random number generator seed, defaults to `0`.
+    :vartype seed: int, optional
+    :ivar spectrum_noise: Scale of the random noise level in the
+        detector spectra (relative to the normalized intensity),
+        defaults to `0.005`.
+    :vartype spectrum_noise: float, optional
+    :ivar station: Name of the station at which the data was collected,
+        defaults to `'id1a3'`.
+    :vartype station: Literal['id1a3', 'id3a'], optional
+    :ivar strain: Nominal uniform material strain, defaults to `0`.
+    :vartype strain: float, optional
+    :ivar strain_range: Uniform material strain range. The uniform
+        material strain is sampled randomly from the range about its
+        nominal value, defaults to `0`.
+    :vartype strain_range: float, optional
+    :ivar tth: 2&theta value.
+    :vartype tth: float
+    :ivar tth_max: Detector rotation about lab frame x axis.
+    :vartype tth_max: float, optional
+    :ivar tth_tol: Minimum resolvable difference in 2&theta between
+        two unique Bragg peaks,
+    :vartype tth_tol: float, optional
+    """
+
+    e_crit: Optional[confloat(gt=0, allow_inf_nan=False)] = 30.0
+    e_low: Optional[confloat(ge=0, allow_inf_nan=False)] = 25.0
+    e_be_low: Optional[confloat(gt=0, allow_inf_nan=False)] = 5.0
+    energy_calibration_coeffs: Optional[conlist(
+        min_length=3, max_length=3,
+        item_type=confloat(allow_inf_nan=False))] = [0.0, 0.05, 0.0]
+    energy_calibration_coeffs_range: Optional[conlist(
+        min_length=3, max_length=3,
+        item_type=confloat(allow_inf_nan=False))] = [0.0, 0.0, 0.0]
+    eps: Optional[confloat(allow_inf_nan=False)] = 0.00296
+    fano: Optional[confloat(allow_inf_nan=False)] = 0.12
+    fwhm: Optional[confloat(gt=0, allow_inf_nan=False)] = 1.0
+    fwhm_xrf: Optional[confloat(gt=0, allow_inf_nan=False)] = 0.35
+    intensity_norm: Optional[conint(gt=0)] = 10000
+    independent_dimensions: conlist(
+        item_type=IndependentDimension, min_length=1) = None
+    materials: Optional[conlist(item_type=MaterialConfig)] = [MaterialConfig(
+        material_name='CeO2', lattice_parameters=5.41153, sgnum=225)]
+    max_energy_kev: Optional[confloat(gt=0, allow_inf_nan=False)] = 200.0
+    num_bins: Optional[conint(gt=0)] = 4096
+    peak_amplitudes_xrf: Optional[conlist(
+        min_length=2, item_type=confloat(ge=0, allow_inf_nan=False))] = [
+            55, 100, 29, 7]
+    peak_energies_xrf: Optional[conlist(
+        min_length=2, item_type=confloat(gt=0, allow_inf_nan=False))] = [
+            34.276, 34.717, 39.255, 40.231]
+    peak_models: Optional[
+        Literal['gaussian', 'lorentzian', 'pvoigt']] = 'gaussian'
+    peak_position_range: Optional[confloat(ge=0, allow_inf_nan=False)] = 0.0
+    pvoigt_fraction: Optional[confloat(ge=0, le=1, allow_inf_nan=False)] = 0.5
+    rel_height_cutoff: Optional[
+        confloat(ge=0, le=1, allow_inf_nan=False)] = None
+    sample_name: Optional[
+        constr(strip_whitespace=True, min_length=1)] = 'ceria'
+    sample_type: Literal['calibration', 'strainanalysis'] = 'calibration'
+    scan_numbers: Union[
+        constr(min_length=1), conlist(item_type=conint(gt=0))] = [1]
+    seed: Optional[conint(ge=0)] = 0
+    spectrum_noise: Optional[confloat(ge=0, allow_inf_nan=False)] = 0.005
+    station: Optional[Literal['id1a3', 'id3a']] = 'id1a3'
+    strain: Optional[confloat(allow_inf_nan=False)] = 0.0
+    strain_range: Optional[confloat(allow_inf_nan=False)] = 0.0
+    tth: Optional[confloat(gt=0, allow_inf_nan=False)] = None
+    tth_max: Optional[confloat(gt=0, allow_inf_nan=False)] = None
+    tth_tol: Optional[confloat(gt=0, allow_inf_nan=False)] = None
+
+    @field_validator('independent_dimensions')
+    @classmethod
+    def validate_independent_dimensions(cls, independent_dimensions):
+        """Validate the specified 2&theta value.
+
+        :param independent_dimensions: Data sources representing the raw
+            values of each independent dimension of the map.
+        :type independent_dimensions: list[PointByPointScanData]
+        :raises ValueError: If 2&theta not specified.
+        :return: Validated 2&theta value.
+        :rtype: float
+        """
+        if independent_dimensions is None:
+            raise ValueError(
+                f'Missing required input parameter "independent_dimensions"')
+        return independent_dimensions
+
+    @field_validator('scan_numbers', mode='before')
+    @classmethod
+    def validate_scan_numbers(cls, scan_numbers, info):
+        """Validate the specified list of scan numbers.
+
+        :param scan_numbers: Scan numbers.
+        :type scan_numbers: int or list[int] or str
+        :param info: Model parameter validation information.
+        :type info: pydantic.ValidationInfo
+        :raises ValueError: If a specified scan number is not found in
+            the SPEC file.
+        :return: Validated scan numbers.
+        :rtype: list[int]
+        """
+        if isinstance(scan_numbers, int):
+            scan_numbers = [scan_numbers]
+        elif isinstance(scan_numbers, str):
+            # Local modules
+            from CHAP.utils.general import string_to_list
+
+            scan_numbers = string_to_list(scan_numbers)
+        return scan_numbers
+
+    @field_validator('tth')
+    @classmethod
+    def validate_tth(cls, tth):
+        """Validate the specified 2&theta value.
+
+        :param tth: 2&theta value.
+        :type tth: float
+        :raises ValueError: If 2&theta not specified.
+        :return: Validated 2&theta value.
+        :rtype: float
+        """
+        if tth is None:
+            raise ValueError(f'Missing required input parameter "tth"')
+        return tth

@@ -1020,9 +1020,9 @@ class MapProcessor(Processor):
                 num_det = len(self.detector_config.detectors)
                 if placeholder_data is not False:
                     num_sd += 1
-                data = np.empty((num_det, 0))
-                independent_dimensions = np.empty((num_id, 0))
-                all_scalar_data = np.empty((num_sd, 0))
+                data = np.zeros((num_det, 0))
+                independent_dimensions = np.zeros((num_id, 0))
+                all_scalar_data = np.zeros((num_sd, 0))
             elif self.config.experiment_type == 'EDD':
                 data, independent_dimensions, all_scalar_data = \
                     self._read_raw_data_edd(placeholder_data)
@@ -1054,20 +1054,19 @@ class MapProcessor(Processor):
                             if isinstance(data_init, tuple):
                                 data_init = data_init[0].squeeze()
                             det_shapes[detector.get_id()] = data_init.shape
-            all_scalar_data = np.empty(
+            all_scalar_data = np.zeros(
                 (len(self.config.all_scalar_data), map_len))
             data = {}
             for det in self.detector_config.detectors:
-                data[det.get_id()] = np.empty(
-                    (map_len, *det.shape)
-                )
+                data[det.get_id()] = np.zeros((map_len, *det.shape))
             independent_dimensions = np.asarray(
                 [_independent_dimensions[dim.label]
                  for dim in self.config.independent_dimensions])
 
         # Construct and return the NXroot object
         nxroot = self._get_nxroot(
-            data, independent_dimensions, all_scalar_data, placeholder_data)
+            data, independent_dimensions, all_scalar_data, placeholder_data,
+            fill_data)
 
         if metadata and provenance:
             return (
@@ -1135,7 +1134,7 @@ class MapProcessor(Processor):
 
     def _get_nxroot(
             self, data, independent_dimensions, all_scalar_data,
-            placeholder_data):
+            placeholder_data, fill_data):
         """Use a `MapConfig` to construct a NeXus style
         `NXroot <https://manual.nexusformat.org/classes/base_classes/NXroot.html#index-0>`__
         object.
@@ -1151,6 +1150,9 @@ class MapProcessor(Processor):
             for missing detector data frames, or `False` if missing
             data should raise an error.
         :type placeholder_data: object
+        :param fill_data: Flag to indicate whether or not to fill out
+            datasets with real data; defaults to `True`.
+        :type fill_data: bool, optional
         :return: Map's data and metadata.
         :rtype: nexusformat.nexus.NXroot
         """
@@ -1339,8 +1341,10 @@ class MapProcessor(Processor):
             nxdata[detector_id] = NXfield(
                 value=data[detector_id],
                 attrs={**detector.attrs,
-                       'min': ddata.min() if ddata.size else np.nan,
-                       'max': ddata.max() if ddata.size else np.nan},
+                       'min': ddata.min() if fill_data and ddata.size
+                           else np.nan,
+                       'max': ddata.max() if fill_data and ddata.size
+                           else np.nan},
                 maxshape=(None, *data[detector_id].shape[1:]),
                 chunks=(1, *data[detector_id].shape[1:]),
                 fillvalue=np.nan,
@@ -1464,10 +1468,10 @@ class MapProcessor(Processor):
         num_det = len(self.detector_config.detectors)
         num_id = len(self.config.independent_dimensions)
         num_sd = len(self.config.all_scalar_data)
-        independent_dimensions = np.empty(
+        independent_dimensions = np.zeros(
            (num_scan, num_id, num_dim), dtype=np.float64)
         if num_sd:
-            all_scalar_data = np.empty(
+            all_scalar_data = np.zeros(
                 (num_scan, num_sd, num_dim), dtype=np.float64)
 
         # Read the raw data

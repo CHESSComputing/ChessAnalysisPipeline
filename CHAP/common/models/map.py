@@ -1140,7 +1140,7 @@ class MapConfig(CHAPBaseModel):
     :vartype scalar_data: list[PointByPointScanData], optional
     :ivar independent_dimensions: Data sources representing the raw
         values of each independent dimension of the map.
-    :vartype independent_dimensions: list[PointByPointScanData]
+    :vartype independent_dimensions: list[IndependentDimension]
     :ivar presample_intensity: Source of point-by-point presample
         beam intensity data. Required when applying certain kinds of
         `Correction` tools. 

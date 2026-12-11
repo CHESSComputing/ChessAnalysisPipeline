@@ -31,48 +31,11 @@ def get_peak_locations(ds, tth):
     return hc / (2. * ds * np.sin(0.5 * np.radians(tth)))
 
 
-# FIX this casues a cyclic import, use Material.make_material from
-# CHAP.utils.material
-#def make_material(name, sgnum, lattice_parameters, dmin=0.35):
-#    """Return a
-#    `hexrd.material.Material <https://hexrd.readthedocs.io/en/0.9.9/hexrd.material.material.html>`
-#    object with the given properties.
-#
-#    :param name: Material name.
-#    :type name: str
-#    :param sgnum: Space group of the material.
-#    :type sgnum: int
-#    :param lattice_parameters: Material's lattice parameters
-#        ([a, b, c, &#945;, &#946;, &#947;], or fewer as the symmetry of
-#        the space group allows --- for instance, a cubic lattice with
-#        space group number 225 can just provide [a]).
-#    :type lattice_parameters: list[float]
-#    :param dmin: Materials's Minimum lattice spacing in angstrom,
-#        defaults to `0.6`.
-#    :type dmin: float, optional
-#    :return: Material object with the given properties.
-#    :rtype: heard.material.Material
-#    """
-#    # Third party modules
-#    from hexrd.material import Material
-#    from hexrd.valunits import valWUnit
-#
-#    material = Material()
-#    material.name = name
-#    material.sgnum = sgnum
-#    if isinstance(lattice_parameters, float):
-#        lattice_parameters = [lattice_parameters]
-#    material.latticeParameters = lattice_parameters
-#    material.dmin = valWUnit('lp', 'length',  dmin, 'angstrom')
-#    nhkls = len(material.planeData.exclusions)
-#    material.planeData.exclusions = np.zeros(nhkls, dtype=bool)
-#
-#    return material
-
-
-def get_unique_hkls_ds(materials, tth_max=None, tth_tol=None, round_sig=8):
-    """Return the unique HKLs and lattice spacings for the given list
-    of materials.
+def get_unique_hkls_ds_amps(
+        materials, tth_max=None, tth_tol=None, round_sig=8):
+    """Return the unique HKLs, lattice spacings and relative peak
+    amplitudes (`multiplicity * |F_hkl|^2`) for the given list of
+    materials.
 
     :param materials: Materials to get HKLs and lattice spacings for.
     :type materials: list[MaterialConfig]
@@ -84,9 +47,9 @@ def get_unique_hkls_ds(materials, tth_max=None, tth_tol=None, round_sig=8):
     :param round_sig: Number of significant figures in the unique
         lattice spacings, defaults to `8`.
     :type round_sig: int, optional
-    :return: Unique HKLs, lattice spacings, and the material list
-        in the same index order.
-    :rtype: numpy.ndarray, numpy.ndarray, list[str]
+    :return: Unique HKLs, lattice spacings, relative peak amplitudes,
+        and the material list in the same index order.
+    :rtype: numpy.ndarray, numpy.ndarray, numpy.ndarray, list[str]
     """
     # Local modules
     from CHAP.edd.models import MaterialConfig
@@ -97,6 +60,7 @@ def get_unique_hkls_ds(materials, tth_max=None, tth_tol=None, round_sig=8):
             _materials[i] = m._material
     hkls = np.empty((0,3))
     ds = np.empty((0))
+    amps = np.empty((0))
     material_names = []
     for i, m in enumerate(_materials):
         plane_data = m.planeData
@@ -108,6 +72,9 @@ def get_unique_hkls_ds(materials, tth_max=None, tth_tol=None, round_sig=8):
         hkls = np.vstack((hkls, plane_data.hkls.T))
         ds_i = plane_data.getPlaneSpacings()
         ds = np.hstack((ds, ds_i))
+        sf = plane_data.structFact
+        mult = plane_data.getMultiplicity()
+        amps = np.hstack((amps, sf*mult))
         material_names.extend(len(ds_i)*[m.name])
     # Sort lattice spacings in reverse order (use -)
     ds_unique, ds_index_unique, _ = np.unique(
@@ -116,9 +83,10 @@ def get_unique_hkls_ds(materials, tth_max=None, tth_tol=None, round_sig=8):
     # Limit the list to unique lattice spacings
     hkls_unique = hkls[ds_index_unique,:].astype(int)
     ds_unique = ds[ds_index_unique]
+    amps_unique = amps[ds_index_unique]
     material_names_unique = np.asarray(material_names)[ds_index_unique]
 
-    return hkls_unique, ds_unique, material_names_unique
+    return hkls_unique, ds_unique, amps_unique, material_names_unique.tolist()
 
 
 def select_tth_initial_guess(x, y, hkls, ds, tth_initial_guess=5.0,
@@ -490,7 +458,7 @@ def select_material_params(
 
     # Add materials to figure
     for i, m in enumerate(materials):
-        hkls, ds, _ = get_unique_hkls_ds([m])
+        hkls, ds, _, _ = get_unique_hkls_ds_amps([m])
         E0s = get_peak_locations(ds, tth)
         for hkl, E0 in zip(hkls, E0s):
             if x[0] <= E0 <= x[-1]:
@@ -1376,13 +1344,13 @@ def get_spectra_fits(
             fit_strain = {}
             for name in component_hkl_indices:
                 fit_strain[name] = {
-                    'value': 1 - fit.best_values[f'{name}_scale_factor'],
+                    'value': -np.log(fit.best_values[f'{name}_scale_factor']),
                     'error': fit.best_errors[f'{name}_scale_factor'],
                 }
         else:
             fit_strain = {
                 str(next(iter(component_hkl_indices))):
-                    {'value': 1 - fit.best_values['scale_factor'],
+                    {'value': -np.log(fit.best_values['scale_factor']),
                      'error': fit.best_errors['scale_factor']}
             }
     return {

@@ -128,11 +128,11 @@ class FitProcessor(Processor):
         x = None
         mask = None
         try:
-            y = np.asarray(ddata)
+            y = np.asarray(ddata, dtype=np.float64)
             for i, d in reversed(list(enumerate(data))):
                 name = d.get('name')
                 if name == 'coordinates':
-                    x = np.asarray(d.get('data'))
+                    x = np.asarray(d.get('data'), dtype=np.float64)
                     if remove:
                         data.pop(i)
                     assert x.size == y.shape[-1]

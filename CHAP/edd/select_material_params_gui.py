@@ -112,7 +112,7 @@ class MaterialParamSelector:
         """Update the reference data plot."""
         # Local modules
         from CHAP.edd.utils import (
-            get_unique_hkls_ds,
+            get_unique_hkls_ds_amps,
             get_peak_locations,
         )
 
@@ -122,7 +122,7 @@ class MaterialParamSelector:
 
         # Plot each material's hkl peak locations
         for i, m in enumerate(self.materials):
-            hkls, ds, _ = get_unique_hkls_ds([m])
+            hkls, ds, _, _ = get_unique_hkls_ds_amps([m])
             E0s = get_peak_locations(ds, self.tth)
             for hkl, E0 in zip(hkls, E0s):
                 if E0 < min(self.ref_data_x) or E0 > max(self.ref_data_x):
